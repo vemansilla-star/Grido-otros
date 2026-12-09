@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Grido Otros · Vía Bana, Coca y caja</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f5f3ee;--card:#fff;--ink:#1d2433;--mut:#667085;--line:#e4e0d6;--pri:#1f4fa8;--pri2:#e8eefb;--ok:#18794e;--okb:#e3f5ea;--bad:#b42318;--badb:#fdecea;--warn:#8a5a00;--warnb:#fff4d6}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif}
+header{background:var(--pri);color:#fff;padding:10px 16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header h1{font-size:19px;margin:0;flex:1}
+header select{width:auto;min-height:36px;padding:4px 8px;background:#fff}
+header button{min-height:36px;padding:4px 12px}
+nav{display:flex;gap:6px;overflow-x:auto;padding:8px 12px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+nav button{flex:none}
+main{max-width:1040px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+h2{font-size:22px;margin:0 0 12px}h3{font-size:17px;margin:14px 0 8px}
+button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:8px 14px;min-height:44px;background:var(--pri2);color:var(--pri);cursor:pointer}
+button.pri{background:var(--pri);color:#fff}button.ok{background:var(--ok);color:#fff}button.bad{background:var(--badb);color:var(--bad)}button.on{background:var(--pri);color:#fff}
+button.sm{min-height:34px;padding:4px 10px;font-size:14px}
+button:disabled{opacity:.5;cursor:default}
+input,select,textarea{font:inherit;font-size:16px;width:100%;padding:9px 12px;border:1px solid #cfc9bb;border-radius:10px;background:#fff;color:var(--ink);min-height:44px}
+input[type=checkbox]{width:auto;min-height:0}
+label{display:block;font-weight:700;font-size:14px;margin:10px 0 4px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.row>*{flex:1 1 160px}.row>button{flex:0 0 auto}
+.mut{color:var(--mut);font-size:14px}
+.msg{padding:10px 14px;border-radius:10px;margin:10px 0;font-weight:700}
+.msg.ok{background:var(--okb);color:var(--ok)}.msg.bad{background:var(--badb);color:var(--bad)}.msg.warn{background:var(--warnb);color:var(--warn)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mut)}td.n,th.n{text-align:right;white-space:nowrap}
+.scroll{overflow-x:auto}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:800;white-space:nowrap}
+.p-pendiente,.p-sin{background:var(--warnb);color:var(--warn)}.p-cargado{background:var(--pri2);color:var(--pri)}.p-entregado,.p-facturada,.p-hab{background:var(--okb);color:var(--ok)}.p-anulado,.p-anulada,.p-bloq{background:var(--badb);color:var(--bad)}
+canvas.firma{width:100%;height:200px;border:2px dashed #b9b2a0;border-radius:12px;background:#fff;touch-action:none}
+img.comp{max-width:100%;max-height:420px;border-radius:10px;border:1px solid var(--line)}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px}
+.kpi{background:var(--bg);border-radius:12px;padding:12px}.kpi b{display:block;font-size:22px}
+.hide{display:none!important}
+dialog{border:0;border-radius:16px;padding:0;max-width:720px;width:calc(100% - 24px);max-height:92vh}
+dialog::backdrop{background:rgba(0,0,0,.45)}dialog .card{margin:0;border:0}
+.qty{width:90px;text-align:right}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding:8px 0;border-bottom:1px solid var(--line)}.stack td{border:0;padding:2px 0;display:flex;gap:8px}.stack td[data-l]::before{content:attr(data-l);color:var(--mut);font-size:13px;min-width:7.5em}.stack td.n{text-align:left}}
+</style>
+</head>
+<body>
+<header><h1>Grido Otros</h1><select id="selLocal" class="hide" aria-label="Local"></select><small id="quien"></small><button id="bSalir" class="hide">Salir</button></header>
+<nav id="nav" class="hide"></nav>
+<main id="app"><div class="card">Cargando…</div></main>
+<dialog id="dlg"><div class="card" id="dlgBody"></div></dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script>
+{
+const SB_URL='https://cjhtsnyowciamqlfrmuc.supabase.co';
+const SB_KEY='sb_publishable_I_g6BeB0ltHmoc8e9PZlKQ_7Uyi_cMb';
+const DOMINIO='grido-otros.app';
+const BUCKET='archivos';
+const sb=supabase.createClient(SB_URL,SB_KEY);
+const $=s=>document.querySelector(s), app=$('#app');
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=v=>{if(typeof v==='string'){v=v.trim();if(/,\d{1,2}$/.test(v)||/\.\d{3}(\D|$)/.test(v))v=v.replace(/\./g,'').replace(',','.')}const n=Number(v);return isFinite(n)?n:0};
+const fmt=v=>num(v).toLocaleString('es-AR',{maximumFractionDigits:2});
+const plata=v=>'$ '+num(v).toLocaleString('es-AR',{maximumFractionDigits:2});
+const fecha=v=>v?new Date(v).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+const dia=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const msg=(t,k='ok')=>`<div class="msg ${k}">${esc(t)}</div>`;
+const errTxt=e=>(e&&(e.message||e.error_description||e.error))||String(e);
+const STOP=new Set(['con','c','de','la','al','a','el','sabor','kg','grido','vb','caja','pack','un','u','unidades','x','caj','agua']);
+const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z]+/g,' ').split(' ').filter(w=>w&&!STOP.has(w)).join(' ');
+let yo=null, locales=[], L=null, rol=null;
+const admin=()=>yo?.superadmin||rol==='admin';
+
+/* ---------- sesión ---------- */
+const emailDe=u=>{u=String(u).trim().toLowerCase();return u.includes('@')?u:u.replace(/\s+/g,'')+'@'+DOMINIO};
+function pantallaLogin(err){
+  ['#nav','#bSalir','#selLocal'].forEach(s=>$(s).classList.add('hide'));$('#quien').textContent='';
+  app.innerHTML=`<div class="card" style="max-width:420px;margin:24px auto"><h2>Ingresar</h2>${err?msg(err,'bad'):''}
+  <form id="fLogin"><label for="lU">Usuario</label><input id="lU" autocomplete="username" autocapitalize="none" required>
+  <label for="lP">Clave</label><input id="lP" type="password" autocomplete="current-password" required>
+  <p><button class="pri" style="width:100%">Entrar</button></p></form></div>`;
+  $('#fLogin').onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;
+    const {error}=await sb.auth.signInWithPassword({email:emailDe($('#lU').value),password:$('#lP').value});
+    b.disabled=false;if(error)pantallaLogin('Usuario o clave incorrectos.');else iniciar()};
+}
+async function iniciar(){
+  const {data:{session}}=await sb.auth.getSession();if(!session)return pantallaLogin();
+  const {data:p}=await sb.from('perfiles').select('*').eq('id',session.user.id).maybeSingle();
+  if(!p||!p.activo){await sb.auth.signOut();return pantallaLogin('Tu usuario no está activo.')}
+  yo=p;
+  const {data:ls}=await sb.from('locales').select('id,nombre,activo,empresa:empresas(id,nombre)').order('nombre');
+  const {data:ms}=await sb.from('miembros').select('local_id,rol').eq('usuario_id',yo.id);
+  const roles=Object.fromEntries((ms||[]).map(m=>[m.local_id,m.rol]));
+  locales=(ls||[]).filter(l=>l.activo||yo.superadmin);locales.forEach(l=>l.rol=yo.superadmin?'admin':roles[l.id]);
+  $('#bSalir').classList.remove('hide');
+  if(!locales.length){if(yo.superadmin){L=null;armarNav();ir('ajustes')}else app.innerHTML=msg('Tu usuario no tiene ningún local asignado.','bad');return}
+  const s=$('#selLocal');s.innerHTML=locales.map(l=>`<option value="${l.id}">${esc(l.empresa?.nombre)} · ${esc(l.nombre)}</option>`).join('');
+  s.classList.toggle('hide',locales.length<2);
+  let g=null;try{g=Number(localStorage.getItem('local'))}catch(e){}
+  elegirLocal(locales.find(l=>l.id===g)||locales[0]);
+  s.onchange=()=>elegirLocal(locales.find(l=>l.id==s.value));
+}
+function elegirLocal(l){L=l;rol=l.rol;$('#selLocal').value=l.id;try{localStorage.setItem('local',l.id)}catch(e){}
+  $('#quien').textContent=yo.nombre+(locales.length<2?' · '+l.nombre:'');armarNav();
+  const h=location.hash.slice(1);ir(TABS.some(t=>t[0]===h)?h:'pedidos')}
+const TABS=[['pedidos','Pedidos Vía Bana'],['cargar','Cargar pedido'],['stock','Stock'],['tickets','Tickets de retiro'],['caja','Cierre de caja'],['emp','Emprendedoras'],['ajustes','Ajustes']];
+function armarNav(){const n=$('#nav');n.classList.remove('hide');n.innerHTML=TABS.filter(t=>L||t[0]==='ajustes').map(([k,t])=>`<button data-v="${k}">${t}</button>`).join('');n.onclick=e=>{if(e.target.dataset.v)ir(e.target.dataset.v)}}
+$('#bSalir').onclick=async()=>{await sb.auth.signOut();yo=null;pantallaLogin()};
+function ir(v){app.onclick=null;try{history.replaceState(null,'','#'+v)}catch(e){}
+  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+  app.innerHTML='<div class="card">Cargando…</div>';
+  ({pedidos:vPedidos,cargar:vCargar,stock:vStock,tickets:vTickets,caja:vCaja,emp:vEmp,ajustes:vAjustes})[v]().catch(e=>{app.innerHTML=msg('Error: '+errTxt(e),'bad')})}
+
+/* ---------- utilidades ---------- */
+async function comprimir(f){if(!f.type.startsWith('image/'))return f;const img=await createImageBitmap(f).catch(()=>null);if(!img)return f;
+  const k=Math.min(1,1600/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(b=>r(b||f),'image/jpeg',.8))}
+async function subir(carpeta,f){const b=await comprimir(f),ext=b.type==='image/jpeg'?'jpg':(f.name.split('.').pop()||'bin').toLowerCase();
+  const path=`${L.id}/${carpeta}/${Date.now()}-${Math.random().toString(36).slice(2,8)}.${ext}`;
+  const {error}=await sb.storage.from(BUCKET).upload(path,b,{contentType:b.type||f.type});if(error)throw error;return path}
+async function urlArchivo(p){const {data,error}=await sb.storage.from(BUCKET).createSignedUrl(p,600);if(error)throw error;return data.signedUrl}
+function abrir(h){$('#dlgBody').innerHTML=h;$('#dlg').showModal()}
+function cerrar(){$('#dlg').close()}
+$('#dlg').addEventListener('click',e=>{if(e.target.dataset.cerrar!==undefined)cerrar()});
+async function stock(modulo){const {data,error}=await sb.from('stock').select('*').eq('local_id',L.id).eq('modulo',modulo).order('orden').order('nombre');if(error)throw error;
+  return data.map(p=>({...p,disp:num(p.stock)-num(p.reservado)}))}
+function libro(hojas){const wb=XLSX.utils.book_new();hojas.forEach(([n,rows])=>XLSX.utils.book_append_sheet(wb,Array.isArray(rows[0])?XLSX.utils.aoa_to_sheet(rows):XLSX.utils.json_to_sheet(rows),n));return wb}
+const bajar=(nombre,wb)=>XLSX.writeFile(wb,nombre);
+function padFirma(cv){const r=window.devicePixelRatio||1;cv.width=cv.clientWidth*r;cv.height=cv.clientHeight*r;const c=cv.getContext('2d');c.scale(r,r);
+  c.lineWidth=2.4;c.lineCap='round';c.strokeStyle='#111';let d=false,t=0;const pt=e=>{const b=cv.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
+  cv.onpointerdown=e=>{d=true;cv.setPointerCapture(e.pointerId);const[x,y]=pt(e);c.beginPath();c.moveTo(x,y)};
+  cv.onpointermove=e=>{if(!d)return;const[x,y]=pt(e);c.lineTo(x,y);c.stroke();t++};cv.onpointerup=()=>d=false;
+  return{limpiar:()=>{c.clearRect(0,0,cv.width,cv.height);t=0},vacia:()=>t<5,png:()=>{const o=document.createElement('canvas');o.width=Math.min(600,cv.width);o.height=Math.round(cv.height*o.width/cv.width);o.getContext('2d').drawImage(cv,0,0,o.width,o.height);return o.toDataURL('image/png')}}}
+
+/* ---------- Vía Bana: leer el WhatsApp de Flamingo ---------- */
+function leerWhatsapp(t){
+  const g=re=>{const m=t.match(re);return m?m[1].trim():''};
+  const r={flamingo:g(/^[ \t*_]*pedido[ \t*_]*:[ \t*_]*(\d[\w-]*)/im),nombre:g(/^[ \t*_]*nombre[ \t*_]*:[ \t*_]*([^\n]+)/im).replace(/[*_]/g,'').replace(/\s+/g,' ').trim(),numero:g(/^[ \t*_]*n[uú]mero\s*(?:de\s*)?helader[ií]a[ \t*_]*:[ \t*_]*(\d+)/im),
+    telefono:g(/^[ \t*_]*tel[eé]fono[ \t*_]*:[ \t*_]*([\d +-]+)/im).replace(/\D/g,''),total:num(g(/^[ \t*_]*total[ \t*_]*:[ \t*_]*\$?\s*([\d.,]+)/im)),entrega:g(/^[ \t*_]*entrega[ \t*_]*:[ \t*_]*([^\n]+)/im).replace(/[*_]/g,'').trim(),items:[]};
+  for(const line of t.split(/\n/)){const m=line.replace(/\*/g,'').match(/^\s*([\d.,]+)\s*x\s*(.+?)(?::\s*\$\s*([\d.,]+))?\s*$/i);
+    if(m)r.items.push({cantidad:num(m[1].replace(/\.00$/,'')),texto:m[2].trim(),precio:m[3]?num(m[3]):null})}
+  return r}
+function emparejar(texto,precio,prods){
+  const n=norm(texto);let p=prods.find(p=>(p.alias||[]).some(a=>norm(a)===n));if(p)return p;
+  const w=new Set(n.split(' ').filter(x=>x.length>2));let best=null,bs=0;
+  for(const q of prods){const qw=norm(q.nombre).split(' ').filter(x=>x.length>2);if(!qw.length)continue;
+    const inter=qw.filter(x=>w.has(x)).length;let s=inter/Math.max(qw.length,w.size);if(precio&&Math.abs(num(q.precio)-precio)<1)s+=.2;if(s>bs){bs=s;best=q}}
+  return bs>=.5?best:null}
+
+async function vCargar(){
+  app.innerHTML=`<div class="card"><h2>Cargar pedido de Flamingo</h2><p class="mut">Copiá el mensaje de WhatsApp de la emprendedora y pegalo acá.</p>
+  <textarea id="wa" rows="9" placeholder="¡Hola! Te paso el resumen de mi pedido: …"></textarea><p><button class="pri" id="bLeer">Leer pedido</button></p></div><div id="res"></div>`;
+  $('#bLeer').onclick=async()=>{const t=$('#wa').value;if(!t.trim())return;const r=leerWhatsapp(t),out=$('#res');
+    if(!r.items.length)return out.innerHTML=msg('No encontré productos en el mensaje. Revisá que tenga líneas tipo "1.00x Producto: $ precio".','bad');
+    const prods=(await stock('viabana')).filter(p=>p.activo);
+    const {data:emp}=r.numero?await sb.from('emprendedoras').select('*').eq('local_id',L.id).eq('numero',r.numero).maybeSingle():{data:null};
+    r.items.forEach(i=>i.prod=emparejar(i.texto,i.precio,prods));
+    const opts=sel=>'<option value="">— Elegir producto —</option>'+prods.map(p=>`<option value="${p.producto_id}" ${sel&&sel.producto_id===p.producto_id?'selected':''}>${esc(p.nombre)} (disp. ${fmt(p.disp)})</option>`).join('');
+    out.innerHTML=`<div class="card"><h3>Emprendedora</h3>
+    ${emp?`<p><b>${esc(emp.numero)} · ${esc(emp.nombre)}</b> ${emp.direccion?'· '+esc(emp.direccion):''} <span class="pill ${emp.habilitada?'p-hab':'p-bloq'}">${emp.habilitada?'Habilitada':'Bloqueada'}</span></p>
+      ${emp.habilitada?'<p class="mut">Igual chequeá en el marketplace que siga habilitada.</p>':msg('Está bloqueada'+(emp.motivo_bloqueo?': '+emp.motivo_bloqueo:'')+'. Si en el marketplace ya figura habilitada, cambiala en Emprendedoras.','bad')}`
+     :`${msg('La heladería '+(r.numero||'(sin número)')+' no está cargada. Completá los datos y se guarda con el pedido.','warn')}
+      <div class="row"><div><label for="eN">N° heladería</label><input id="eN" value="${esc(r.numero)}"></div><div><label for="eNo">Nombre</label><input id="eNo" value="${esc(r.nombre)}"></div><div><label for="eT">Teléfono</label><input id="eT" value="${esc(r.telefono)}"></div></div>
+      <label><input type="checkbox" id="eH"> Verifiqué en el marketplace que está habilitada para pedir</label>`}
+    <p class="mut">Pedido Flamingo ${esc(r.flamingo||'—')} · Total ${plata(r.total)} · ${esc(r.entrega||'')}</p>
+    <h3>Productos</h3><div class="scroll"><table class="stack"><thead><tr><th>En el mensaje</th><th>Producto</th><th class="n">Cant.</th><th class="n">Disponible</th></tr></thead><tbody>
+    ${r.items.map((i,k)=>`<tr><td data-l="Mensaje">${esc(i.texto)}<div class="mut">${i.precio?plata(i.precio):''}</div></td><td data-l="Producto"><select data-k="${k}">${opts(i.prod)}</select></td>
+      <td class="n" data-l="Cant."><input class="qty" type="number" step="1" min="0" data-c="${k}" value="${i.cantidad}"></td><td class="n" data-l="Disponible" id="d${k}"></td></tr>`).join('')}</tbody></table></div>
+    ${admin()?'<label><input type="checkbox" id="recordar" checked> Recordar cómo se llaman en Flamingo los productos que elegí a mano</label>':''}
+    <label for="nota">Nota</label><input id="nota"><div id="cMsg"></div><p class="row"><button class="pri" id="bCargar">Guardar pedido</button></p></div>`;
+    const byId=Object.fromEntries(prods.map(p=>[p.producto_id,p]));
+    const revisar=()=>{let ok=true;const ped={};r.items.forEach((i,k)=>{const id=out.querySelector(`[data-k="${k}"]`).value,c=num(out.querySelector(`[data-c="${k}"]`).value);if(id)ped[id]=(ped[id]||0)+c});
+      r.items.forEach((i,k)=>{const id=out.querySelector(`[data-k="${k}"]`).value,td=$('#d'+k);if(!id){td.innerHTML='<b style="color:var(--bad)">Elegir</b>';ok=false;return}
+        const p=byId[id],falta=ped[id]>p.disp,c=num(out.querySelector(`[data-c="${k}"]`).value),difP=i.precio&&c&&p.precio&&Math.abs(num(p.precio)*c-i.precio)>1;td.innerHTML=`<b style="color:${falta?'var(--bad)':'var(--ok)'}">${fmt(p.disp)}</b>${falta?'<div class="mut">No alcanza</div>':''}${difP?'<div class="mut" style="color:var(--warn)">Precio distinto: revisá el producto</div>':''}`;if(falta)ok=false});
+      if(emp&&!emp.habilitada)ok=false;$('#bCargar').disabled=!ok;return ok};
+    out.addEventListener('change',revisar);out.addEventListener('input',revisar);revisar();
+    $('#bCargar').onclick=async e=>{if(!revisar())return;const b=e.target,m=$('#cMsg');b.disabled=true;
+      try{let numero=emp?.numero;
+        if(!emp){numero=$('#eN').value.trim();if(!numero||!$('#eNo').value.trim())throw new Error('Completá número y nombre de la emprendedora');
+          if(!$('#eH').checked)throw new Error('Confirmá que verificaste en el marketplace que está habilitada');
+          const {error}=await sb.from('emprendedoras').insert({local_id:L.id,numero,nombre:$('#eNo').value.trim(),telefono:$('#eT').value.trim()||null,habilitada:true});if(error)throw error}
+        const items=r.items.map((i,k)=>({producto_id:Number(out.querySelector(`[data-k="${k}"]`).value),cantidad:num(out.querySelector(`[data-c="${k}"]`).value),precio:i.precio})).filter(i=>i.cantidad>0);
+        const {data:id,error}=await sb.rpc('cargar_pedido',{p_local:L.id,p_emprendedora:numero,p_items:items,p_flamingo:r.flamingo||null,p_total:r.total||null,p_entrega:r.entrega||null,p_texto:t,p_nota:$('#nota').value||null});
+        if(error)throw error;
+        if($('#recordar')?.checked)for(const[k,i]of r.items.entries()){const id2=Number(out.querySelector(`[data-k="${k}"]`).value);if(i.prod?.producto_id!==id2){const p=byId[id2];await sb.from('productos').update({alias:[...new Set([...(p.alias||[]),i.texto])]}).eq('id',id2)}}
+        $('#wa').value='';out.innerHTML=`<div class="card">${msg('Pedido #'+id+' guardado. El stock quedó reservado.')}<p class="row"><button class="pri" id="bCar">Descargar carrito para Grido</button><button id="bVer">Ver pedidos</button></p></div>`;
+        $('#bCar').onclick=()=>carrito(id);$('#bVer').onclick=()=>ir('pedidos');
+      }catch(err){m.innerHTML=msg(errTxt(err),'bad');b.disabled=false}};
+  };
+}
+
+/* ---------- carrito Grido: mismo formato que el modelo ---------- */
+const CAB=['GrupoProducto','Codigo','Cantidad','Deposito','Descripcion','Cubicaje','Peso','impuestoIva','precio','Disponible','maximo','minimo','multiplo','objetivo','cumplimiento','ObjetivoDisponible','restoMesAnterior','cuota'];
+async function carrito(pid){
+  const {data:p,error}=await sb.from('pedidos').select('id,emprendedora,items:pedido_items(producto_id,cantidad)').eq('id',pid).single();if(error)throw error;
+  const prods=(await stock('viabana')).filter(x=>x.activo&&x.codigo),cant={};p.items.forEach(i=>cant[i.producto_id]=(cant[i.producto_id]||0)+num(i.cantidad));
+  const rows=[CAB,...prods.map(x=>[x.grupo||'',x.codigo,cant[x.producto_id]||0,x.deposito||'1200;1350',x.nombre,num(x.cubicaje),num(x.peso),0,num(x.precio),Math.max(0,num(x.stock)),9999999,0,1,'-','-','-',0,'-'])];
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'data');bajar(`Modelo de Carrito - ${p.emprendedora}.xlsx`,wb);
+}
+
+/* ---------- pedidos ---------- */
+const SEL='*, emp:emprendedoras(nombre,direccion,telefono,habilitada), items:pedido_items(cantidad,precio,prod:productos(nombre,codigo,unidad))';
+let filtroPed='abiertos';
+async function vPedidos(){
+  let q=sb.from('pedidos').select(SEL).eq('local_id',L.id).order('creado',{ascending:false}).limit(300);
+  if(filtroPed==='abiertos')q=q.in('estado',['pendiente','cargado']);else if(filtroPed!=='todos')q=q.eq('estado',filtroPed);
+  const {data,error}=await q;if(error)throw error;
+  const et={pendiente:'Falta cargar en Grido',cargado:'Falta entregar',entregado:'Entregado',anulado:'Anulado'};
+  app.innerHTML=`<div class="card"><h2>Pedidos Vía Bana</h2><div class="row" style="margin-bottom:10px">${[['abiertos','Por entregar'],['pendiente','Falta cargar en Grido'],['cargado','Falta entregar'],['entregado','Entregados'],['anulado','Anulados'],['todos','Todos']].map(([k,t])=>`<button class="sm ${k===filtroPed?'on':''}" data-f="${k}">${t}</button>`).join('')}</div>
+  ${data.length?`<table class="stack"><thead><tr><th>#</th><th>Emprendedora</th><th>Detalle</th><th>Estado</th><th></th></tr></thead><tbody>${data.map(p=>`<tr>
+  <td data-l="#">${p.id}<div class="mut">${fecha(p.creado)}</div></td><td data-l="Emprendedora">${esc(p.emprendedora)} · ${esc(p.emp?.nombre)}<div class="mut">Flamingo ${esc(p.numero_flamingo||'—')}</div></td>
+  <td data-l="Detalle">${p.items.map(i=>fmt(i.cantidad)+' '+esc(i.prod?.nombre)).join('<br>')}</td><td data-l="Estado"><span class="pill p-${p.estado}">${et[p.estado]}</span>${p.comprobante_path||p.estado==='anulado'?'':'<div class="mut">Sin comprobante</div>'}</td>
+  <td><button class="sm" data-ver="${p.id}">Abrir</button></td></tr>`).join('')}</tbody></table>`:'<p class="mut">No hay pedidos en esta vista.</p>'}</div>`;
+  app.onclick=e=>{const d=e.target.dataset;if(d.f){filtroPed=d.f;vPedidos()}if(d.ver)detalle(data.find(p=>p.id==d.ver))};
+}
+function detalle(p){
+  const ab=['pendiente','cargado'].includes(p.estado);
+  abrir(`<h2>Pedido #${p.id} · ${esc(p.emp?.nombre)}</h2><p class="mut">Heladería ${esc(p.emprendedora)} · Flamingo ${esc(p.numero_flamingo||'—')} · ${fecha(p.creado)} · ${esc(p.forma_entrega||'')}</p>
+  <table><thead><tr><th>Código</th><th>Producto</th><th class="n">Cant.</th></tr></thead><tbody>${p.items.map(i=>`<tr><td>${esc(i.prod?.codigo)}</td><td>${esc(i.prod?.nombre)}</td><td class="n">${fmt(i.cantidad)}</td></tr>`).join('')}</tbody></table>
+  ${p.total_flamingo?`<p>Total Flamingo: <b>${plata(p.total_flamingo)}</b></p>`:''}${p.nota?`<p class="mut">Nota: ${esc(p.nota)}</p>`:''}${p.motivo_anulacion?msg('Anulado: '+p.motivo_anulacion,'bad'):''}
+  <h3>1. Carrito para Grido</h3><div class="row"><button id="bCarr">Descargar carrito</button>${p.estado==='pendiente'?'<button class="pri" id="bCarg">Ya lo cargué en Grido</button>':'<span class="mut">'+(p.cargado_en?'Cargado el '+fecha(p.cargado_en):'')+'</span>'}</div>
+  <h3>2. Comprobante de pago</h3><div id="dComp">${p.comprobante_path?'Cargando…':'<span class="mut">Todavía no se subió.</span>'}</div>
+  ${ab?`<div class="row"><input type="file" id="fComp" accept="image/*,application/pdf"><button id="bComp">Subir comprobante</button></div>`:''}
+  ${p.estado==='entregado'?`<h3>3. Entrega</h3><p>Recibió <b>${esc(p.recibio_nombre)}</b> el ${fecha(p.entregado_en)}</p>${String(p.firma).startsWith('data:image/png')?`<img class="comp" src="${esc(p.firma)}" alt="Firma">`:''}`:''}
+  ${ab?`<h3>3. Entrega con firma</h3><p class="mut">Al confirmar se descuenta del stock.</p><label for="rec">Quién retira</label><input id="rec" value="${esc(p.emp?.nombre)}">
+  <label>Firma</label><canvas class="firma" id="cv"></canvas><p><button class="sm" id="lim">Borrar firma</button></p>`:''}
+  <div id="dMsg"></div><div class="row">${ab?'<button class="ok" id="bEnt">Confirmar entrega</button>':''}${ab&&admin()?'<button class="bad" id="bAn">Anular</button>':''}<button data-cerrar>Cerrar</button></div>`);
+  const out=()=>$('#dMsg');
+  if(p.comprobante_path)urlArchivo(p.comprobante_path).then(u=>$('#dComp').innerHTML=/\.pdf$/i.test(p.comprobante_path)?`<a href="${esc(u)}" target="_blank" rel="noopener">Abrir PDF</a>`:`<a href="${esc(u)}" target="_blank" rel="noopener"><img class="comp" src="${esc(u)}" alt="Comprobante"></a>`).catch(e=>$('#dComp').textContent=errTxt(e));
+  $('#bCarr').onclick=()=>carrito(p.id).catch(e=>out().innerHTML=msg(errTxt(e),'bad'));
+  const bc=$('#bCarg');if(bc)bc.onclick=async()=>{const {error}=await sb.from('pedidos').update({estado:'cargado',cargado_en:new Date().toISOString()}).eq('id',p.id);if(error)out().innerHTML=msg(errTxt(error),'bad');else{cerrar();vPedidos()}};
+  if(!ab)return;
+  $('#bComp').onclick=async e=>{const f=$('#fComp').files[0];if(!f)return out().innerHTML=msg('Elegí la foto del comprobante.','bad');e.target.disabled=true;
+    try{const path=await subir('comprobantes',f);const {error}=await sb.from('pedidos').update({comprobante_path:path}).eq('id',p.id);if(error)throw error;p.comprobante_path=path;cerrar();detalle(p)}catch(err){out().innerHTML=msg(errTxt(err),'bad');e.target.disabled=false}};
+  const fir=padFirma($('#cv'));$('#lim').onclick=fir.limpiar;
+  $('#bEnt').onclick=async e=>{if(!p.comprobante_path)return out().innerHTML=msg('Primero subí el comprobante de pago.','bad');if(fir.vacia())return out().innerHTML=msg('Falta la firma.','bad');
+    e.target.disabled=true;const {error}=await sb.rpc('entregar_pedido',{p_pedido:p.id,p_firma:fir.png(),p_recibio:$('#rec').value});if(error){out().innerHTML=msg(errTxt(error),'bad');e.target.disabled=false}else{cerrar();vPedidos()}};
+  const ba=$('#bAn');if(ba)ba.onclick=()=>{out().innerHTML=`<label for="mot">Motivo</label><input id="mot"><p><button class="bad" id="bAn2">Anular pedido</button></p>`;
+    $('#bAn2').onclick=async()=>{if(!$('#mot').value.trim())return;const {error}=await sb.from('pedidos').update({estado:'anulado',motivo_anulacion:$('#mot').value.trim()}).eq('id',p.id);if(error)out().innerHTML=msg(errTxt(error),'bad');else{cerrar();vPedidos()}}};
+}
+
+/* ---------- stock y control ---------- */
+let modStock='viabana';
+async function vStock(){
+  const prods=await stock(modStock),adm=admin(),vb=modStock==='viabana';
+  const T=k=>prods.reduce((s,p)=>s+num(p[k]),0);
+  app.innerHTML=`<div class="card"><div class="row" style="margin-bottom:8px"><button class="${vb?'on':''}" data-m="viabana">Vía Bana</button><button class="${vb?'':'on'}" data-m="coca">Coca-Cola</button></div>
+  <h2>Stock ${vb?'Vía Bana':'Coca-Cola'}</h2>
+  <div class="grid3"><div class="kpi">${vb?'Recibido (inicial + pallets)':'Recibido (inicial + compras)'}<b>${fmt(T('recibido'))}</b></div><div class="kpi">${vb?'Entregado':'Vendido'}<b>${fmt(T('salido'))}</b></div><div class="kpi">Diferencias de conteo<b style="color:${T('diferencias')<0?'var(--bad)':'inherit'}">${fmt(T('diferencias'))}</b></div><div class="kpi">Stock<b>${fmt(T('stock'))}</b></div></div>
+  <p class="mut">Stock = recibido − ${vb?'entregado':'vendido'} + diferencias de conteo.${vb?' Reservado = pedidos guardados sin entregar.':''}</p>
+  <p class="row">${adm?`<button class="pri" id="bIng">${vb?'Registrar pallet social':'Registrar compra'}</button><button id="bCon">Cargar conteo físico</button>`:''}<button id="bMov">Movimientos</button><button id="bX">Excel</button></p>
+  ${prods.length?`<div class="scroll"><table class="stack"><thead><tr><th>Producto</th><th class="n">Recibido</th><th class="n">${vb?'Entregado':'Vendido'}</th><th class="n">Dif. conteo</th><th class="n">Stock</th>${vb?'<th class="n">Reservado</th><th class="n">Disponible</th>':''}</tr></thead><tbody>
+  ${prods.map(p=>`<tr${p.activo?'':' style="opacity:.5"'}><td data-l="Producto"><b>${esc(p.nombre)}</b><div class="mut">${esc(p.codigo||'')} ${vb?'':plata(p.precio)}</div></td><td class="n" data-l="Recibido">${fmt(p.recibido)}</td><td class="n" data-l="${vb?'Entregado':'Vendido'}">${fmt(p.salido)}</td>
+  <td class="n" data-l="Dif. conteo" style="color:${num(p.diferencias)<0?'var(--bad)':'inherit'}">${fmt(p.diferencias)}</td><td class="n" data-l="Stock"><b>${fmt(p.stock)}</b></td>${vb?`<td class="n" data-l="Reservado">${fmt(p.reservado)}</td><td class="n" data-l="Disponible"><b style="color:${p.disp<=0?'var(--bad)':'inherit'}">${fmt(p.disp)}</b></td>`:''}</tr>`).join('')}</tbody></table></div>`
+  :`<p class="mut">No hay productos. ${adm?'Cargalos en Ajustes.':''}</p>`}</div>`;
+  app.onclick=e=>{if(e.target.dataset.m){modStock=e.target.dataset.m;vStock()}};
+  $('#bMov').onclick=()=>movimientos(prods);
+  $('#bX').onclick=()=>bajar(`stock-${modStock}-${dia()}.xlsx`,libro([['Stock',prods.map(p=>({Código:p.codigo,Producto:p.nombre,Recibido:num(p.recibido),[vb?'Entregado':'Vendido']:num(p.salido),'Dif. conteo':num(p.diferencias),Stock:num(p.stock),Reservado:num(p.reservado),Disponible:p.disp}))]]));
+  if(adm){$('#bIng').onclick=()=>formLote(prods,vb?'pallet':'compra');$('#bCon').onclick=()=>formLote(prods,'conteo')}
+}
+function formLote(prods,tipo){
+  const tit={pallet:'Pallet social recibido',compra:'Compra de Coca-Cola recibida',conteo:'Conteo físico'}[tipo];
+  abrir(`<h2>${tit}</h2><p class="mut">${tipo==='conteo'?'Cargá lo que hay físicamente. Dejá vacío lo que no contaste. La diferencia contra el sistema queda registrada.':'Cargá las cantidades que llegaron.'}</p>
+  <form id="fL"><div class="row"><div><label for="lR">${tipo==='conteo'?'Quién contó':'Remito / factura'}</label><input id="lR" ${tipo==='conteo'?'':'required'}></div><div><label for="lF">Fecha</label><input type="date" id="lF" value="${dia()}"></div></div>
+  <table><thead><tr><th>Producto</th><th class="n">Sistema</th><th class="n">${tipo==='conteo'?'Contado':'Cantidad'}</th></tr></thead><tbody>
+  ${prods.filter(p=>p.activo).map(p=>`<tr><td>${esc(p.nombre)}</td><td class="n">${fmt(p.stock)}</td><td class="n"><input class="qty" type="number" step="1" data-p="${p.producto_id}"></td></tr>`).join('')}</tbody></table>
+  <div id="lM"></div><div class="row"><button class="pri">Guardar</button><button type="button" data-cerrar>Cancelar</button></div></form>`);
+  $('#fL').onsubmit=async e=>{e.preventDefault();const bt=e.submitter;bt.disabled=true;const ref=$('#lR').value.trim(),f=$('#lF').value,res=[];
+    const filas=[...$('#fL').querySelectorAll('[data-p]')].filter(i=>i.value!=='');
+    try{if(tipo==='conteo'){for(const i of filas){const {data,error}=await sb.rpc('registrar_conteo',{p_producto:Number(i.dataset.p),p_contado:num(i.value),p_nota:'Conteo '+f+(ref?' ('+ref+')':'')});if(error)throw error;
+          if(num(data))res.push(prods.find(p=>p.producto_id==i.dataset.p).nombre+': '+(data>0?'+':'')+fmt(data))}
+        $('#fL').innerHTML=(res.length?msg('Diferencias: '+res.join(' · '),'warn'):msg('Todo coincide con el sistema.'))+'<button type="button" data-cerrar>Cerrar</button>'}
+      else{const rows=filas.filter(i=>num(i.value)).map(i=>({local_id:L.id,producto_id:Number(i.dataset.p),cantidad:num(i.value),tipo,referencia:ref,fecha:new Date(f+'T12:00').toISOString()}));
+        if(!rows.length)throw new Error('No cargaste cantidades');const {error}=await sb.from('movimientos').insert(rows);if(error)throw error;cerrar()}
+      $('#dlg').addEventListener('close',vStock,{once:true});if(tipo!=='conteo')vStock();
+    }catch(err){$('#lM').innerHTML=msg(errTxt(err),'bad');bt.disabled=false}};
+}
+async function movimientos(prods){
+  const ids=prods.map(p=>p.producto_id);if(!ids.length)return;
+  const {data,error}=await sb.from('movimientos').select('*, prod:productos(nombre), u:perfiles(nombre)').in('producto_id',ids).order('fecha',{ascending:false}).limit(1000);if(error)return abrir(msg(errTxt(error),'bad')+'<button data-cerrar>Cerrar</button>');
+  abrir(`<h2>Movimientos</h2><p class="row"><button id="mX">Descargar Excel</button><button data-cerrar>Cerrar</button></p><div class="scroll"><table class="stack"><thead><tr><th>Fecha</th><th>Producto</th><th>Tipo</th><th class="n">Cant.</th><th>Detalle</th></tr></thead><tbody>
+  ${data.map(m=>`<tr><td data-l="Fecha">${fecha(m.fecha)}</td><td data-l="Producto">${esc(m.prod?.nombre)}</td><td data-l="Tipo">${esc(m.tipo)}</td><td class="n" data-l="Cant." style="color:${m.cantidad<0?'var(--bad)':'var(--ok)'}">${m.cantidad>0?'+':''}${fmt(m.cantidad)}</td><td data-l="Detalle">${esc(m.referencia||'')} ${esc(m.nota||'')} <span class="mut">${esc(m.u?.nombre||'')}</span></td></tr>`).join('')}</tbody></table></div>`);
+  $('#mX').onclick=()=>bajar(`movimientos-${dia()}.xlsx`,libro([['Movimientos',data.map(m=>({Fecha:fecha(m.fecha),Producto:m.prod?.nombre,Tipo:m.tipo,Cantidad:num(m.cantidad),Referencia:m.referencia||'',Pedido:m.pedido_id||'',Ticket:m.venta_id||'',Nota:m.nota||'',Usuario:m.u?.nombre||''}))]]));
+}
+
+/* ---------- tickets de retiro ---------- */
+let filtroT='pendiente';
+async function vTickets(aviso){
+  const coca=(await stock('coca')).filter(p=>p.activo);
+  let q=sb.from('ventas').select('*').eq('local_id',L.id).order('fecha',{ascending:false}).limit(400);if(filtroT!=='todos')q=q.eq('estado',filtroT);
+  const {data,error}=await q;if(error)throw error;
+  const pend=data.filter(v=>v.estado==='pendiente').reduce((s,v)=>s+num(v.total),0),adm=admin(),sel=adm&&filtroT==='pendiente';
+  app.innerHTML=`<div class="card"><h2>Nuevo ticket de retiro</h2>${aviso?msg(aviso):''}<div class="row"><button class="on" id="tC">Coca-Cola</button><button id="tE">Otra venta en efectivo</button></div>
+  <div id="lineas"></div><div class="row"><div><label for="tMp">Medio de pago</label><select id="tMp"><option value="efectivo">Efectivo</option><option value="mercadopago">Mercado Pago</option><option value="transferencia">Transferencia</option><option value="tarjeta">Tarjeta</option></select></div><div class="kpi">Total<b id="tTot">$ 0</b></div></div>
+  <div id="tMsg"></div><p><button class="pri" id="tGuardar">Guardar ticket</button></p></div>
+  <div class="card"><h2>Tickets de retiro</h2><div class="row" style="margin-bottom:8px">${[['pendiente','Sin facturar'],['facturada','Facturados'],['anulada','Anulados'],['todos','Todos']].map(([k,t])=>`<button class="sm ${k===filtroT?'on':''}" data-ft="${k}">${t}</button>`).join('')}<button class="sm" id="tX">Excel</button></div>
+  ${filtroT==='pendiente'?`<p>Total sin facturar: <b>${plata(pend)}</b></p>`:''}
+  ${data.length?`<div class="scroll"><table class="stack"><thead><tr>${sel?'<th><input type="checkbox" id="tAll" aria-label="Todos"></th>':''}<th>Ticket</th><th>Detalle</th><th class="n">Total</th><th>Estado</th>${adm?'<th></th>':''}</tr></thead><tbody>
+  ${data.map(v=>`<tr>${sel?`<td><input type="checkbox" data-sel="${v.id}" aria-label="Ticket ${v.id}"></td>`:''}<td data-l="Ticket"><b>N° ${v.id}</b><div class="mut">${fecha(v.fecha)} · ${v.categoria==='coca'?'Coca-Cola':'Efectivo'} · ${esc(v.medio_pago)}</div></td>
+  <td data-l="Detalle">${(v.items||[]).map(i=>fmt(i.cantidad)+' '+esc(i.nombre)).join('<br>')}</td><td class="n" data-l="Total">${plata(v.total)}</td>
+  <td data-l="Estado"><span class="pill p-${v.estado==='pendiente'?'sin':v.estado}">${v.estado==='pendiente'?'Sin facturar':v.estado==='facturada'?'Facturado':'Anulado'}</span>${v.factura_numero?`<div class="mut">${esc(v.sistema_factura)} ${esc(v.factura_numero)}</div>`:''}${v.motivo_anulacion?`<div class="mut">${esc(v.motivo_anulacion)}</div>`:''}</td>
+  ${adm?`<td>${v.estado==='pendiente'?`<button class="sm bad" data-an="${v.id}">Anular</button>`:''}</td>`:''}</tr>`).join('')}</tbody></table></div>
+  ${sel?'<p><button class="ok" id="tFac">Marcar seleccionados como facturados</button></p>':''}`:'<p class="mut">No hay tickets en esta vista.</p>'}</div>`;
+  let cat='coca';const lin=$('#lineas');
+  const fila=()=>`<div class="row" data-fl><div><label>Detalle</label><input data-n></div><div style="flex:0 0 90px"><label>Cant.</label><input type="number" min="0" data-c value="1"></div><div style="flex:0 0 140px"><label>Precio</label><input type="number" min="0" step="0.01" data-p></div></div>`;
+  const leer=()=>cat==='coca'?[...lin.querySelectorAll('[data-cp]')].filter(i=>num(i.value)>0).map(i=>({producto_id:Number(i.dataset.cp),cantidad:num(i.value),precio:num(i.dataset.pr)}))
+    :[...lin.querySelectorAll('[data-fl]')].map(f=>({nombre:f.querySelector('[data-n]').value.trim(),cantidad:num(f.querySelector('[data-c]').value),precio:num(f.querySelector('[data-p]').value)})).filter(i=>i.cantidad>0&&i.precio>0);
+  const tot=()=>$('#tTot').textContent=plata(leer().reduce((s,i)=>s+i.cantidad*i.precio,0));
+  const pintar=()=>{lin.innerHTML=cat==='coca'?(coca.length?`<table><tbody>${coca.map(p=>`<tr><td>${esc(p.nombre)}<div class="mut">${plata(p.precio)} · stock ${fmt(p.stock)}</div></td><td class="n"><input class="qty" type="number" min="0" step="1" data-cp="${p.producto_id}" data-pr="${num(p.precio)}" ${p.stock<=0?'disabled':''} placeholder="0" aria-label="Cantidad de ${esc(p.nombre)}"></td></tr>`).join('')}</tbody></table>`:msg('No hay productos de Coca-Cola cargados. Cargalos en Ajustes.','warn'))
+    :`<div id="libres">${fila()+fila()+fila()}</div><button class="sm" id="masL">Agregar línea</button>`;
+    const ml=$('#masL');if(ml)ml.onclick=()=>$('#libres').insertAdjacentHTML('beforeend',fila());tot()};
+  lin.addEventListener('input',tot);
+  $('#tC').onclick=()=>{cat='coca';$('#tC').classList.add('on');$('#tE').classList.remove('on');pintar()};
+  $('#tE').onclick=()=>{cat='efectivo';$('#tE').classList.add('on');$('#tC').classList.remove('on');pintar()};pintar();
+  $('#tGuardar').onclick=async e=>{const items=leer();if(!items.length)return $('#tMsg').innerHTML=msg('Cargá al menos un producto.','bad');e.target.disabled=true;
+    const {data:id,error}=await sb.rpc('registrar_venta',{p_local:L.id,p_categoria:cat,p_medio:$('#tMp').value,p_items:items});
+    if(error){$('#tMsg').innerHTML=msg(errTxt(error),'bad');e.target.disabled=false}else{filtroT='pendiente';vTickets('Ticket de retiro N° '+id+' guardado. Queda sin facturar hasta que cargues la factura.')}};
+  app.onclick=e=>{const d=e.target.dataset;if(d.ft){filtroT=d.ft;vTickets()}
+    if(d.an){abrir(`<h2>Anular ticket N° ${d.an}</h2><label for="aM">Motivo</label><input id="aM"><div id="aR"></div><div class="row"><button class="bad" id="aOk">Anular</button><button data-cerrar>Cancelar</button></div>`);
+      $('#aOk').onclick=async()=>{const {error}=await sb.rpc('anular_venta',{p_venta:Number(d.an),p_motivo:$('#aM').value});if(error)$('#aR').innerHTML=msg(errTxt(error),'bad');else{cerrar();vTickets()}}}};
+  const all=$('#tAll');if(all)all.onchange=()=>app.querySelectorAll('[data-sel]').forEach(c=>c.checked=all.checked);
+  const bf=$('#tFac');if(bf)bf.onclick=()=>{const ids=[...app.querySelectorAll('[data-sel]:checked')].map(c=>Number(c.dataset.sel));if(!ids.length)return;
+    abrir(`<h2>Marcar ${ids.length} ticket(s) como facturados</h2><div class="row"><div><label for="fS">Sistema</label><select id="fS"><option>ARCA</option><option>Smartfran</option></select></div><div><label for="fN">N° de factura</label><input id="fN"></div></div><div id="fR"></div><div class="row"><button class="ok" id="fOk">Guardar</button><button data-cerrar>Cancelar</button></div>`);
+    $('#fOk').onclick=async()=>{if(!$('#fN').value.trim())return $('#fR').innerHTML=msg('Cargá el número de factura.','bad');
+      const {error}=await sb.from('ventas').update({estado:'facturada',sistema_factura:$('#fS').value,factura_numero:$('#fN').value.trim(),facturada_en:new Date().toISOString(),facturada_por:yo.id}).in('id',ids).eq('estado','pendiente');
+      if(error)$('#fR').innerHTML=msg(errTxt(error),'bad');else{cerrar();vTickets()}}};
+  $('#tX').onclick=()=>bajar(`tickets-retiro-${dia()}.xlsx`,libro([['Tickets',data.map(v=>({Ticket:v.id,Fecha:fecha(v.fecha),Tipo:v.categoria,'Medio de pago':v.medio_pago,Detalle:(v.items||[]).map(i=>i.cantidad+' '+i.nombre).join(', '),Total:num(v.total),Estado:v.estado==='pendiente'?'Sin facturar':v.estado,Sistema:v.sistema_factura||'','N° factura':v.factura_numero||''}))]]));
+}
+
+/* ---------- cierre de caja ---------- */
+const DEN=[20000,10000,2000,1000,500,200,100,50,20,10];
+async function vCaja(){
+  const {data:hist,error}=await sb.from('caja_cierres').select('*').eq('local_id',L.id).order('fecha',{ascending:false}).order('creado',{ascending:false}).limit(60);if(error)throw error;
+  const ult=hist[0];
+  app.innerHTML=`<form id="fC" class="card"><h2>Cierre de caja</h2><p class="mut">Compara el efectivo contado contra Smartfran y los tickets de retiro en efectivo del día.</p>
+  <div class="row"><div><label for="cF">Fecha</label><input type="date" id="cF" value="${dia()}"></div><div><label for="cTu">Turno</label><select id="cTu"><option value="mañana">Mañana</option><option value="tarde">Tarde</option><option value="noche">Noche</option><option value="unico" selected>Día completo</option></select></div><div><label for="cCa">Cajero/a</label><input id="cCa" value="${esc(yo.nombre)}"></div></div>
+  <h3>Lo que dice el sistema</h3><div class="row"><div><label for="cFi">Fondo inicial</label><input type="number" step="0.01" id="cFi" value="${esc(ult?.fondo_siguiente??'')}"></div><div><label for="cVs">Efectivo según Smartfran</label><input type="number" step="0.01" id="cVs" required></div><div><label for="cVr">Tickets de retiro en efectivo</label><input type="number" step="0.01" id="cVr"></div></div>
+  <div class="row"><div><label for="cRe">Retiros</label><input type="number" step="0.01" id="cRe" value="0"></div><div><label for="cGa">Gastos pagados con caja</label><input type="number" step="0.01" id="cGa" value="0"></div></div>
+  <label for="cRep">Foto del informe de caja de Smartfran (opcional)</label><input type="file" id="cRep" accept="image/*,application/pdf">
+  <h3>Efectivo contado</h3><div class="grid3">${DEN.map(d=>`<div><label for="b${d}">Billetes de ${plata(d)}</label><input type="number" min="0" id="b${d}" placeholder="0"></div>`).join('')}<div><label for="bMon">Monedas ($)</label><input type="number" step="0.01" id="bMon" placeholder="0"></div></div>
+  <div class="grid3" style="margin-top:12px"><div class="kpi">Esperado<b id="kE"></b></div><div class="kpi">Contado<b id="kC"></b></div><div class="kpi">Diferencia<b id="kD"></b></div></div>
+  <div class="row"><div><label for="cFs">Fondo que queda para el próximo turno</label><input type="number" step="0.01" id="cFs"></div></div>
+  <label for="cNo">Nota (explicación de la diferencia)</label><textarea id="cNo" rows="2"></textarea><div id="cMsg"></div><p><button class="pri">Guardar cierre</button></p></form>
+  <div class="card"><h2>Cierres anteriores</h2>${hist.length?`<div class="scroll"><table class="stack"><thead><tr><th>Fecha</th><th>Turno</th><th>Cajero/a</th><th class="n">Esperado</th><th class="n">Contado</th><th class="n">Diferencia</th><th>Nota</th></tr></thead><tbody>
+  ${hist.map(h=>`<tr><td data-l="Fecha">${esc(h.fecha)}</td><td data-l="Turno">${esc(h.turno)}</td><td data-l="Cajero/a">${esc(h.cajero||'')}</td><td class="n" data-l="Esperado">${plata(h.esperado)}</td><td class="n" data-l="Contado">${plata(h.contado)}</td><td class="n" data-l="Diferencia" style="font-weight:800;color:${num(h.diferencia)<0?'var(--bad)':num(h.diferencia)>0?'var(--warn)':'var(--ok)'}">${plata(h.diferencia)}</td><td data-l="Nota">${esc(h.nota||'')}</td></tr>`).join('')}</tbody></table></div><p><button type="button" id="cX">Descargar Excel</button></p>`:'<p class="mut">Todavía no hay cierres.</p>'}</div>`;
+  const f=$('#fC');
+  const calc=()=>{const esp=num($('#cFi').value)+num($('#cVs').value)+num($('#cVr').value)-num($('#cRe').value)-num($('#cGa').value);let con=num($('#bMon').value);DEN.forEach(d=>con+=d*num($('#b'+d).value));const dif=con-esp;
+    $('#kE').textContent=plata(esp);$('#kC').textContent=plata(con);$('#kD').textContent=plata(dif);$('#kD').style.color=Math.abs(dif)<.5?'var(--ok)':dif<0?'var(--bad)':'var(--warn)';return{con,dif}};
+  const tickets=async()=>{const a=new Date($('#cF').value+'T00:00'),b=new Date(a.getTime()+864e5);
+    const {data}=await sb.from('ventas').select('total').eq('local_id',L.id).eq('medio_pago','efectivo').neq('estado','anulada').gte('fecha',a.toISOString()).lt('fecha',b.toISOString());
+    $('#cVr').value=(data||[]).reduce((s,v)=>s+num(v.total),0);calc()};
+  f.addEventListener('input',calc);$('#cF').addEventListener('change',tickets);calc();tickets();
+  f.onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;const {con,dif}=calc();
+    if(Math.abs(dif)>=.5&&!$('#cNo').value.trim()){b.disabled=false;return $('#cMsg').innerHTML=msg('Hay diferencia: escribí una nota antes de guardar.','warn')}
+    try{let rep=null;const fl=$('#cRep').files[0];if(fl)rep=await subir('caja',fl);const bil={};DEN.forEach(d=>{const n=num($('#b'+d).value);if(n)bil[d]=n});if(num($('#bMon').value))bil.monedas=num($('#bMon').value);
+      const {error}=await sb.from('caja_cierres').insert({local_id:L.id,fecha:$('#cF').value,turno:$('#cTu').value,cajero:$('#cCa').value||null,fondo_inicial:num($('#cFi').value),ventas_efectivo_smartfran:num($('#cVs').value),ventas_efectivo_registro:num($('#cVr').value),retiros:num($('#cRe').value),gastos:num($('#cGa').value),billetes:bil,contado:con,fondo_siguiente:$('#cFs').value===''?null:num($('#cFs').value),nota:$('#cNo').value||null,reporte_path:rep});
+      if(error)throw error;vCaja()}catch(err){$('#cMsg').innerHTML=msg(errTxt(err),'bad');b.disabled=false}};
+  const cx=$('#cX');if(cx)cx.onclick=()=>bajar(`cierres-caja-${dia()}.xlsx`,libro([['Cierres',hist.map(h=>({Fecha:h.fecha,Turno:h.turno,'Cajero/a':h.cajero||'','Fondo inicial':num(h.fondo_inicial),'Efectivo Smartfran':num(h.ventas_efectivo_smartfran),'Tickets de retiro efectivo':num(h.ventas_efectivo_registro),Retiros:num(h.retiros),Gastos:num(h.gastos),Esperado:num(h.esperado),Contado:num(h.contado),Diferencia:num(h.diferencia),Nota:h.nota||''}))]]));
+}
+
+/* ---------- emprendedoras ---------- */
+async function vEmp(){
+  const {data,error}=await sb.from('emprendedoras').select('*').eq('local_id',L.id).order('nombre');if(error)throw error;
+  app.innerHTML=`<div class="card"><h2>Emprendedoras</h2><p class="mut">Reflejá acá lo que dice el marketplace de Grido. Si una está bloqueada, la app no deja cargarle pedidos.</p>
+  <p><button class="pri" id="eNueva">Agregar emprendedora</button></p>${data.length?`<table class="stack"><thead><tr><th>N°</th><th>Nombre</th><th>Contacto</th><th>Estado</th><th></th></tr></thead><tbody>
+  ${data.map(e=>`<tr><td data-l="N°">${esc(e.numero)}</td><td data-l="Nombre"><b>${esc(e.nombre)}</b></td><td data-l="Contacto">${esc(e.direccion||'')}<div class="mut">${esc(e.telefono||'')}</div></td>
+  <td data-l="Estado"><span class="pill ${e.habilitada?'p-hab':'p-bloq'}">${e.habilitada?'Habilitada':'Bloqueada'}</span>${e.motivo_bloqueo&&!e.habilitada?`<div class="mut">${esc(e.motivo_bloqueo)}</div>`:''}<div class="mut">Act. ${fecha(e.actualizado)}</div></td><td><button class="sm" data-ed="${esc(e.numero)}">Editar</button></td></tr>`).join('')}</tbody></table>`:'<p class="mut">Todavía no hay emprendedoras.</p>'}</div>`;
+  const form=e=>{abrir(`<h2>${e?'Editar':'Nueva'} emprendedora</h2><form id="fE"><div class="row"><div><label for="xN">N° heladería</label><input id="xN" value="${esc(e?.numero)}" ${e?'disabled':''} required></div><div><label for="xNo">Nombre</label><input id="xNo" value="${esc(e?.nombre)}" required></div></div>
+    <div class="row"><div><label for="xD">Dirección</label><input id="xD" value="${esc(e?.direccion)}"></div><div><label for="xT">Teléfono</label><input id="xT" value="${esc(e?.telefono)}"></div></div>
+    <label><input type="checkbox" id="xH" ${!e||e.habilitada?'checked':''}> Habilitada para pedir</label><label for="xM">Motivo de bloqueo</label><input id="xM" value="${esc(e?.motivo_bloqueo)}" placeholder="Ej. Bloqueo por deuda impaga">
+    <div id="xR"></div><div class="row"><button class="pri">Guardar</button><button type="button" data-cerrar>Cancelar</button></div></form>`);
+    $('#fE').onsubmit=async ev=>{ev.preventDefault();const row={local_id:L.id,numero:e?.numero||$('#xN').value.trim(),nombre:$('#xNo').value.trim(),direccion:$('#xD').value.trim()||null,telefono:$('#xT').value.trim()||null,habilitada:$('#xH').checked,motivo_bloqueo:$('#xH').checked?null:($('#xM').value.trim()||null),actualizado:new Date().toISOString()};
+      const {error}=await sb.from('emprendedoras').upsert(row);if(error)$('#xR').innerHTML=msg(errTxt(error),'bad');else{cerrar();vEmp()}}};
+  $('#eNueva').onclick=()=>form();app.onclick=e=>{if(e.target.dataset.ed)form(data.find(x=>x.numero===e.target.dataset.ed))};
+}
+
+/* ---------- ajustes ---------- */
+async function adminFn(body){const {data:{session}}=await sb.auth.getSession();
+  try{const r=await fetch(SB_URL+'/functions/v1/admin-usuarios',{method:'POST',headers:{'Content-Type':'application/json',apikey:SB_KEY,Authorization:'Bearer '+session.access_token},body:JSON.stringify(body)});return await r.json()}catch(e){return{error:errTxt(e)}}}
+async function vAjustes(){
+  const adm=admin();
+  app.innerHTML=`<div class="card"><h2>Mi clave</h2><form id="fK" class="row"><div><label for="k1">Clave nueva (mínimo 6)</label><input id="k1" type="password" minlength="6" required autocomplete="new-password"></div><button class="pri">Cambiar</button></form><div id="kM"></div></div>
+  ${adm&&L?`<div class="card"><h2>Productos de ${esc(L.nombre)}</h2><div class="row"><button class="pri" id="pImp">Importar modelo de carrito (Vía Bana)</button><button id="pNvb">Nuevo producto Vía Bana</button><button id="pNc">Nuevo producto Coca-Cola</button></div><input type="file" id="pFile" accept=".xlsx,.xls" class="hide"><div id="pM"></div><div id="pList"></div></div>
+  <div class="card"><h2>Usuarios de ${esc(L.nombre)}</h2><p><button class="pri" id="uN">Crear usuario</button></p><div id="uList">Cargando…</div></div>`:''}
+  ${yo.superadmin?`<div class="card"><h2>Empresas y locales</h2><div id="elList"></div><form id="fEL" class="row"><div><label for="elE">Empresa</label><input id="elE" list="empL" required></div><datalist id="empL"></datalist><div><label for="elL">Nombre del local</label><input id="elL" required></div><button class="pri">Crear local</button></form><div id="elM"></div></div>`:''}`;
+  $('#fK').onsubmit=async e=>{e.preventDefault();const {error}=await sb.auth.updateUser({password:$('#k1').value});$('#kM').innerHTML=error?msg(errTxt(error),'bad'):msg('Clave actualizada.')};
+  if(adm&&L){await listaProd();await listaUsu();
+    $('#pImp').onclick=()=>$('#pFile').click();$('#pFile').onchange=importarCarrito;$('#pNvb').onclick=()=>formProd(null,'viabana');$('#pNc').onclick=()=>formProd(null,'coca')}
+  if(yo.superadmin)await listaLocales();
+}
+async function listaProd(){const {data}=await sb.from('productos').select('*').eq('local_id',L.id).order('modulo').order('orden').order('nombre');
+  $('#pList').innerHTML=data?.length?`<div class="scroll"><table class="stack"><thead><tr><th>Módulo</th><th>Código</th><th>Producto</th><th class="n">Precio</th><th></th></tr></thead><tbody>${data.map(p=>`<tr${p.activo?'':' style="opacity:.5"'}><td data-l="Módulo">${p.modulo==='coca'?'Coca-Cola':'Vía Bana'}</td><td data-l="Código">${esc(p.codigo||'')}</td><td data-l="Producto">${esc(p.nombre)}${p.alias?.length?`<div class="mut">En Flamingo: ${esc(p.alias.join(' / '))}</div>`:''}</td><td class="n" data-l="Precio">${plata(p.precio)}</td><td><button class="sm" data-pe="${p.id}">Editar</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="mut">Sin productos.</p>';
+  $('#pList').onclick=e=>{const id=e.target.dataset.pe;if(id)formProd(data.find(p=>p.id==id))}}
+function formProd(p,mod){mod=p?.modulo||mod;
+  abrir(`<h2>${p?'Editar':'Nuevo'} producto ${mod==='coca'?'Coca-Cola':'Vía Bana'}</h2><form id="fP"><div class="row"><div><label for="pC">Código</label><input id="pC" value="${esc(p?.codigo)}"></div><div><label for="pG">Grupo</label><input id="pG" value="${esc(p?.grupo)}"></div></div>
+  <label for="pN">Nombre</label><input id="pN" value="${esc(p?.nombre)}" required>
+  <div class="row"><div><label for="pU">Unidad</label><input id="pU" value="${esc(p?.unidad||'unidad')}"></div><div><label for="pP">${mod==='coca'?'Precio de venta':'Precio lista Grido'}</label><input id="pP" type="number" step="0.01" value="${esc(p?.precio)}"></div>${mod==='coca'?`<div><label for="pCo">Costo</label><input id="pCo" type="number" step="0.01" value="${esc(p?.costo)}"></div>`:''}</div>
+  ${mod==='viabana'?`<label for="pA">Nombres en Flamingo (separados por /)</label><input id="pA" value="${esc((p?.alias||[]).join(' / '))}">`:''}
+  ${p?`<label><input type="checkbox" id="pAc" ${p.activo?'checked':''}> Activo</label>`:`<label for="pS">Stock inicial</label><input id="pS" type="number" step="1" value="0">`}
+  <div id="pR"></div><div class="row"><button class="pri">Guardar</button><button type="button" data-cerrar>Cancelar</button></div></form>`);
+  $('#fP').onsubmit=async e=>{e.preventDefault();const row={local_id:L.id,modulo:mod,codigo:$('#pC').value.trim()||null,grupo:$('#pG').value.trim()||null,nombre:$('#pN').value.trim(),unidad:$('#pU').value.trim()||'unidad',precio:$('#pP').value===''?null:num($('#pP').value)};
+    if($('#pCo'))row.costo=$('#pCo').value===''?null:num($('#pCo').value);if($('#pA'))row.alias=$('#pA').value.split('/').map(s=>s.trim()).filter(Boolean);
+    let error,d;if(p){row.activo=$('#pAc').checked;({error}=await sb.from('productos').update(row).eq('id',p.id))}else{({data:d,error}=await sb.from('productos').insert(row).select().single());
+      if(!error&&num($('#pS').value))({error}=await sb.from('movimientos').insert({local_id:L.id,producto_id:d.id,cantidad:num($('#pS').value),tipo:'inicial',referencia:'Stock inicial'}))}
+    if(error)$('#pR').innerHTML=msg(errTxt(error),'bad');else{cerrar();listaProd()}}}
+async function importarCarrito(e){const f=e.target.files[0];if(!f)return;const out=$('#pM');
+  try{const wb=XLSX.read(await f.arrayBuffer());const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+    const {data:ex}=await sb.from('productos').select('codigo').eq('local_id',L.id).eq('modulo','viabana');const ya=new Set((ex||[]).map(p=>p.codigo));
+    const prods=rows.filter(r=>r.Codigo).map((r,i)=>({local_id:L.id,modulo:'viabana',codigo:String(r.Codigo).trim(),grupo:String(r.GrupoProducto||'').trim()||null,nombre:String(r.Descripcion||'').replace(/\s+/g,' ').trim(),unidad:/7[.,]8/.test(r.Descripcion)?'lata 7,8 kg':'caja',precio:num(r.precio),cubicaje:num(r.Cubicaje),peso:num(r.Peso),deposito:String(r.Deposito||'1200;1350'),orden:i+1}));
+    if(!prods.length)throw new Error('No encontré la columna Codigo. ¿Es el modelo de carrito de Grido?');
+    const nuevos=prods.filter(p=>!ya.has(p.codigo)),viejos=prods.filter(p=>ya.has(p.codigo));
+    if(nuevos.length){const {error}=await sb.from('productos').insert(nuevos);if(error)throw error}
+    for(const p of viejos){const {error}=await sb.from('productos').update({grupo:p.grupo,nombre:p.nombre,precio:p.precio,cubicaje:p.cubicaje,peso:p.peso,deposito:p.deposito,orden:p.orden}).eq('local_id',L.id).eq('modulo','viabana').eq('codigo',p.codigo);if(error)throw error}
+    out.innerHTML=msg(`${nuevos.length} productos nuevos y ${viejos.length} actualizados (precios incluidos).`);listaProd()}catch(err){out.innerHTML=msg(errTxt(err),'bad')}e.target.value=''}
+async function listaUsu(){const {data,error}=await sb.from('miembros').select('rol, u:perfiles(id,nombre,usuario,activo)').eq('local_id',L.id);if(error)return $('#uList').innerHTML=msg(errTxt(error),'bad');
+  $('#uList').innerHTML=data.length?`<table class="stack"><thead><tr><th>Nombre</th><th>Usuario</th><th>Rol</th><th></th></tr></thead><tbody>${data.map(m=>`<tr><td data-l="Nombre">${esc(m.u?.nombre)}</td><td data-l="Usuario">${esc(m.u?.usuario)}</td><td data-l="Rol">${m.rol==='admin'?'Administración':'Equipo'}</td><td>${m.u?.id!==yo.id?`<button class="sm" data-k="${esc(m.u?.id)}">Nueva clave</button>`:''}</td></tr>`).join('')}</tbody></table>`:'<p class="mut">Sin usuarios.</p>';
+  $('#uList').onclick=e=>{const id=e.target.dataset.k;if(!id)return;abrir(`<h2>Nueva clave</h2><label for="nk">Clave (mínimo 6)</label><input id="nk" minlength="6"><div id="nkR"></div><div class="row"><button class="pri" id="nkOk">Guardar</button><button data-cerrar>Cerrar</button></div>`);
+    $('#nkOk').onclick=async()=>{const r=await adminFn({accion:'clave',id,clave:$('#nk').value,local_id:L.id});$('#nkR').innerHTML=r.error?msg(r.error,'bad'):msg('Clave cambiada.')}};
+  $('#uN').onclick=()=>{const k=Math.random().toString(36).slice(2,10);abrir(`<h2>Crear usuario en ${esc(L.nombre)}</h2><form id="fU"><div class="row"><div><label for="uNo">Nombre</label><input id="uNo" required></div><div><label for="uU">Usuario</label><input id="uU" required autocapitalize="none" placeholder="ej. cele"></div></div>
+    <div class="row"><div><label for="uR">Rol</label><select id="uR"><option value="staff">Equipo (pedidos, entregas, tickets, caja)</option><option value="admin">Administración</option></select></div><div><label for="uK">Clave inicial</label><input id="uK" value="${k}" minlength="6" required></div></div>
+    <div id="uM"></div><div class="row"><button class="pri">Crear</button><button type="button" data-cerrar>Cancelar</button></div></form>`);
+    $('#fU').onsubmit=async e=>{e.preventDefault();const r=await adminFn({accion:'crear',nombre:$('#uNo').value,usuario:$('#uU').value,clave:$('#uK').value,rol:$('#uR').value,local_id:L.id});
+      $('#uM').innerHTML=r.error?msg(r.error,'bad'):msg(r.existente?'Ese usuario ya existía: ahora también tiene acceso a este local.':'Usuario creado. Pasale el usuario y la clave.');if(!r.error)listaUsu()}}}
+async function listaLocales(){const {data:es}=await sb.from('empresas').select('id,nombre,locales(id,nombre,activo)').order('nombre');
+  $('#empL').innerHTML=(es||[]).map(e=>`<option value="${esc(e.nombre)}">`).join('');
+  $('#elList').innerHTML=(es||[]).map(e=>`<p><b>${esc(e.nombre)}</b>: ${(e.locales||[]).map(l=>esc(l.nombre)).join(', ')||'sin locales'}</p>`).join('')||'<p class="mut">Sin empresas.</p>';
+  $('#fEL').onsubmit=async ev=>{ev.preventDefault();const nom=$('#elE').value.trim();let emp=(es||[]).find(e=>e.nombre.toLowerCase()===nom.toLowerCase());
+    try{if(!emp){const {data,error}=await sb.from('empresas').insert({nombre:nom}).select().single();if(error)throw error;emp=data}
+      const {error}=await sb.from('locales').insert({empresa_id:emp.id,nombre:$('#elL').value.trim()});if(error)throw error;$('#elM').innerHTML=msg('Local creado. Recargá la página para verlo en el selector.');listaLocales()}catch(err){$('#elM').innerHTML=msg(errTxt(err),'bad')}}}
+
+sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT')pantallaLogin()});
+iniciar();
+}
+</script>
+</body>
+</html>

@@ -126,7 +126,7 @@ async function iniciar(){
 function elegirLocal(l){L=l;rol=l.rol;$('#selLocal').value=l.id;try{localStorage.setItem('local',l.id)}catch(e){}
   $('#quien').textContent=yo.nombre+(locales.length<2?' · '+l.nombre:'');armarNav();
   const h=location.hash.slice(1),t=tabs();ir(t.some(x=>x[0]===h)?h:t[0][0])}
-const TABS=[['-','Mostrador'],['venta','Venta'],['tickets','Tickets de retiro'],['caja','Cierre de caja'],['-','Vía Bana'],['pedidos','Pedidos'],['cargar','Cargar de WhatsApp'],['stock','Stock'],['emp','Emprendedoras'],['-',''],['ajustes','Ajustes']];
+const TABS=[['-','Mostrador'],['venta','Venta'],['tickets','Tickets de retiro'],['caja','Cierre de caja'],['-','Vía Bana'],['pedidos','Pedidos'],['cargar','Cargar de WhatsApp'],['pedir','Pedido a mano'],['stock','Stock'],['emp','Emprendedoras'],['-',''],['ajustes','Ajustes']];
 const TABS_EMP=[['pedir','Hacer pedido'],['mios','Mis pedidos'],['ajustes','Mi clave']];
 const tabs=()=>!L?[['ajustes','Ajustes']]:esEmp()?TABS_EMP:TABS.filter(t=>t[0]!=='-');
 function armarNav(){const n=$('#nav');n.classList.remove('hide');
@@ -446,8 +446,17 @@ async function vCaja(){
 }
 
 /* ---------- portal emprendedora ---------- */
+let empSel='';
 async function vPedir(){
-  const [{data:emp},{data:prods,error}]=await Promise.all([sb.from('emprendedoras').select('*').eq('local_id',L.id).eq('numero',L.emp).maybeSingle(),sb.rpc('stock_pedido',{p_local:L.id})]);
+  const equipo=!esEmp();
+  if(equipo){const {data:es}=await sb.from('emprendedoras').select('numero,nombre,habilitada').eq('local_id',L.id).order('nombre');
+    app.innerHTML=`<div class="card"><h2>Pedido a mano</h2><p class="mut">Para cargar un pedido sin el mensaje de WhatsApp. Elegí la emprendedora.</p><select id="pE"><option value="">— Elegir emprendedora —</option>${(es||[]).map(e=>`<option value="${esc(e.numero)}" ${e.numero===empSel?'selected':''}>${esc(e.numero)} · ${esc(e.nombre)}${e.habilitada?'':' (bloqueada)'}</option>`).join('')}</select></div><div id="pW"></div>`;
+    $('#pE').onchange=e=>{empSel=e.target.value;armarPedido($('#pW'),empSel,true)};if(empSel)armarPedido($('#pW'),empSel,true);return}
+  armarPedido(app,L.emp,false);
+}
+async function armarPedido(app,numero,equipo){
+  if(!numero){app.innerHTML='';return}
+  const [{data:emp},{data:prods,error}]=await Promise.all([sb.from('emprendedoras').select('*').eq('local_id',L.id).eq('numero',numero).maybeSingle(),sb.rpc('stock_pedido',{p_local:L.id})]);
   if(error)throw error;
   if(!emp)return app.innerHTML=msg('Tu usuario no está asociado a una heladería. Avisale al local.','bad');
   if(!emp.habilitada)return app.innerHTML=`<div class="card"><h2>Hola ${esc(emp.nombre)}</h2>${msg('Por ahora no podés hacer pedidos'+(emp.motivo_bloqueo?': '+emp.motivo_bloqueo:'')+'. Comunicate con el local.','bad')}</div>`;
@@ -465,12 +474,12 @@ async function vPedir(){
   const cart=()=>{const ls=Object.entries(ped);
     $('#pC').innerHTML=`<h3 style="margin-top:0">Tu pedido</h3>${ls.length?ls.map(([id,c])=>`<div class="cl"><span>${esc(byId[id].nombre)}</span><button class="sm" data-menos="${id}" aria-label="Menos">−</button><b>${fmt(c)}</b><button class="sm" data-mas="${id}" aria-label="Más">+</button></div>`).join(''):'<p class="mut">Todavía no agregaste productos.</p>'}
     <div class="tot"><span>Total</span><span>${plata(tot())}</span></div>
-    <label for="pF">Foto del comprobante de pago</label><input type="file" id="pF" accept="image/*,application/pdf">
+    <label for="pF">Foto del comprobante de pago${equipo?' (podés subirla después)':''}</label><input type="file" id="pF" accept="image/*,application/pdf">
     <label for="pN">Nota (opcional)</label><input id="pN"><div id="pM"></div><p><button class="pri" id="pOk" style="width:100%;min-height:54px;font-size:19px" ${ls.length?'':'disabled'}>Enviar pedido</button></p>`;
-    $('#pOk').onclick=async e=>{const f=$('#pF').files[0];if(!f)return $('#pM').innerHTML=msg('Subí la foto del comprobante de pago.','bad');e.target.disabled=true;
-      try{const path=await subir('emp/'+yo.id,f);
-        const {data:id,error}=await sb.rpc('cargar_pedido',{p_local:L.id,p_emprendedora:emp.numero,p_items:Object.entries(ped).map(([id,c])=>({producto_id:Number(id),cantidad:c,precio:num(byId[id].precio)*c})),p_total:tot(),p_nota:$('#pN').value||null,p_comprobante:path,p_entrega:'Retira en el local'});
-        if(error)throw error;app.innerHTML=`<div class="card" style="text-align:center"><h2>¡Pedido enviado!</h2><div class="big">N° ${id}</div><p>Te avisamos cuando esté listo para retirar.</p><p><button class="pri" id="pV">Ver mis pedidos</button></p></div>`;$('#pV').onclick=()=>ir('mios')}
+    $('#pOk').onclick=async e=>{const f=$('#pF').files[0];if(!f&&!equipo)return $('#pM').innerHTML=msg('Subí la foto del comprobante de pago.','bad');e.target.disabled=true;
+      try{const path=f?await subir(equipo?'comprobantes':'emp/'+yo.id,f):null;
+        const {data:id,error}=await sb.rpc('cargar_pedido',{p_local:L.id,p_emprendedora:emp.numero,p_items:Object.entries(ped).map(([id,c])=>({producto_id:Number(id),cantidad:c,precio:num(byId[id].precio)*c})),p_total:tot(),p_comprobante:path,p_entrega:'Retira en el local',p_nota:(($('#pN').value||'')+(equipo?' (cargado por '+yo.nombre+')':'')).trim()||null});
+        if(error)throw error;app.innerHTML=`<div class="card" style="text-align:center"><h2>¡Pedido enviado!</h2><div class="big">N° ${id}</div><p>${equipo?'Quedó en Pedidos, con el stock reservado.':'Te avisamos cuando esté listo para retirar.'}</p><p><button class="pri" id="pV">${equipo?'Ver pedidos':'Ver mis pedidos'}</button></p></div>`;$('#pV').onclick=()=>ir(equipo?'pedidos':'mios')}
       catch(err){$('#pM').innerHTML=msg(errTxt(err),'bad');e.target.disabled=false}}};
   app.onclick=e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
     const sum=(id,k)=>{const p=byId[id],n=(ped[id]||0)+k;if(k>0&&p.modulo==='viabana'&&n>num(p.disp))return;if(n<=0)delete ped[id];else ped[id]=n;pintar();cart()};

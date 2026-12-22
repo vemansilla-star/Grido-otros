@@ -532,3 +532,16 @@ begin
 end $$;
 revoke execute on function public.registrar_venta(bigint,text,jsonb,text,text,text,text,text) from anon, public;
 grant execute on function public.registrar_venta(bigint,text,jsonb,text,text,text,text,text) to authenticated, service_role;
+
+-- ===== v4 (2026-12-22): Club Grido =====
+alter table public.ventas add column if not exists club_grido text;
+create or replace function public.registrar_venta(p_local bigint, p_medio text, p_items jsonb, p_canal text, p_cliente text, p_direccion text, p_telefono text, p_hora text, p_club text)
+returns bigint language plpgsql security definer set search_path = public as $$
+declare v_id bigint;
+begin
+  v_id := public.registrar_venta(p_local, p_medio, p_items, p_canal, p_cliente, p_direccion, p_telefono, p_hora);
+  update public.ventas set club_grido = nullif(trim(p_club),'') where id = v_id;
+  return v_id;
+end $$;
+revoke execute on function public.registrar_venta(bigint,text,jsonb,text,text,text,text,text,text) from anon, public;
+grant execute on function public.registrar_venta(bigint,text,jsonb,text,text,text,text,text,text) to authenticated, service_role;

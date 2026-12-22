@@ -460,8 +460,11 @@ async function armarPedido(app,numero,equipo){
   if(error)throw error;
   if(!emp)return app.innerHTML=msg('Tu usuario no está asociado a una heladería. Avisale al local.','bad');
   if(!emp.habilitada)return app.innerHTML=`<div class="card"><h2>Hola ${esc(emp.nombre)}</h2>${msg('Por ahora no podés hacer pedidos'+(emp.motivo_bloqueo?': '+emp.motivo_bloqueo:'')+'. Comunicate con el local.','bad')}</div>`;
-  const ped={};
-  app.innerHTML=`<div class="card"><h2>Hacer pedido · ${esc(emp.nombre)}</h2><p class="mut">Tocá los productos para sumarlos. Al final subí la foto del comprobante de pago.</p>
+  const ped={};let fl={flamingo:null,total:null,texto:null};
+  const {data:als}=await sb.from('productos').select('id,alias').eq('local_id',L.id).eq('modulo','viabana');const alias=Object.fromEntries((als||[]).map(a=>[a.id,a.alias||[]]));
+  app.innerHTML=`<div class="card"><h2>Hacer pedido · ${esc(emp.nombre)}</h2>
+  <label for="pWa">Pegá acá el resumen del pedido que te da Flamingo</label><textarea id="pWa" rows="5" placeholder="Copiá el mensaje de Flamingo y pegalo acá"></textarea><p><button class="pri" id="pLeer">Leer pedido</button></p><div id="pLm"></div>
+  <p class="mut">También podés tocar los productos para sumarlos o corregir. Al final subí la foto del comprobante de pago.</p>
   <input id="pQ" type="search" placeholder="Buscar producto…" style="margin-bottom:10px"><div id="pT"></div></div>
   <div class="cart" id="pC" style="position:static;box-shadow:none"></div>`;
   const byId=Object.fromEntries(prods.map(p=>[p.producto_id,p]));
@@ -478,12 +481,20 @@ async function armarPedido(app,numero,equipo){
     <label for="pN">Nota (opcional)</label><input id="pN"><div id="pM"></div><p><button class="pri" id="pOk" style="width:100%;min-height:54px;font-size:19px" ${ls.length?'':'disabled'}>Enviar pedido</button></p>`;
     $('#pOk').onclick=async e=>{const f=$('#pF').files[0];if(!f&&!equipo)return $('#pM').innerHTML=msg('Subí la foto del comprobante de pago.','bad');e.target.disabled=true;
       try{const path=f?await subir(equipo?'comprobantes':'emp/'+yo.id,f):null;
-        const {data:id,error}=await sb.rpc('cargar_pedido',{p_local:L.id,p_emprendedora:emp.numero,p_items:Object.entries(ped).map(([id,c])=>({producto_id:Number(id),cantidad:c,precio:num(byId[id].precio)*c})),p_total:tot(),p_comprobante:path,p_entrega:'Retira en el local',p_nota:(($('#pN').value||'')+(equipo?' (cargado por '+yo.nombre+')':'')).trim()||null});
+        const {data:id,error}=await sb.rpc('cargar_pedido',{p_local:L.id,p_emprendedora:emp.numero,p_items:Object.entries(ped).map(([id,c])=>({producto_id:Number(id),cantidad:c,precio:num(byId[id].precio)*c})),p_total:fl.total||tot(),p_flamingo:fl.flamingo,p_texto:fl.texto,p_comprobante:path,p_entrega:'Retira en el local',p_nota:(($('#pN').value||'')+(equipo?' (cargado por '+yo.nombre+')':'')).trim()||null});
         if(error)throw error;app.innerHTML=`<div class="card" style="text-align:center"><h2>¡Pedido enviado!</h2><div class="big">N° ${id}</div><p>${equipo?'Quedó en Pedidos, con el stock reservado.':'Te avisamos cuando esté listo para retirar.'}</p><p><button class="pri" id="pV">${equipo?'Ver pedidos':'Ver mis pedidos'}</button></p></div>`;$('#pV').onclick=()=>ir(equipo?'pedidos':'mios')}
       catch(err){$('#pM').innerHTML=msg(errTxt(err),'bad');e.target.disabled=false}}};
   app.onclick=e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
     const sum=(id,k)=>{const p=byId[id],n=(ped[id]||0)+k;if(k>0&&p.modulo==='viabana'&&n>num(p.disp))return;if(n<=0)delete ped[id];else ped[id]=n;pintar();cart()};
     if(d.add)sum(d.add,1);if(d.mas)sum(d.mas,1);if(d.menos)sum(d.menos,-1)};
+  $('#pLeer').onclick=()=>{const t=$('#pWa').value;if(!t.trim())return;const r=leerWhatsapp(t);
+    if(!r.items.length)return $('#pLm').innerHTML=msg('No encontré productos. Pegá el mensaje completo de Flamingo.','bad');
+    const vb=prods.filter(p=>p.modulo==='viabana').map(p=>({...p,alias:alias[p.producto_id]}));const no=[],falta=[];
+    Object.keys(ped).forEach(k=>delete ped[k]);
+    r.items.forEach(i=>{const p=emparejar(i.texto,i.precio,vb);if(!p)return no.push(i.texto);let c=i.cantidad;const d=num(p.disp)-(ped[p.producto_id]||0);if(c>d){falta.push(p.nombre+' (quedan '+fmt(Math.max(d,0))+')');c=Math.max(d,0)}if(c>0)ped[p.producto_id]=(ped[p.producto_id]||0)+c});
+    fl={flamingo:r.flamingo||null,total:r.total||null,texto:t};
+    $('#pLm').innerHTML=msg('Leí '+(r.items.length-no.length)+' de '+r.items.length+' productos'+(r.flamingo?' del pedido Flamingo '+r.flamingo:'')+'. Revisá abajo y subí el comprobante.')+(no.length?msg('No reconocí: '+no.join(' · ')+'. Buscalos y sumalos a mano.','warn'):'')+(falta.length?msg('Sin stock suficiente: '+falta.join(' · '),'bad'):'');
+    pintar();cart();$('#pC').scrollIntoView({behavior:'smooth'})};
   $('#pQ').addEventListener('input',pintar);pintar();cart();
 }
 async function vMios(){

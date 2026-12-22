@@ -191,24 +191,26 @@ async function vCargar(){
     <p class="mut">Pedido Flamingo ${esc(r.flamingo||'—')} · Total ${plata(r.total)} · ${esc(r.entrega||'')}</p>
     <h3>Productos</h3><div class="scroll"><table class="stack"><thead><tr><th>En el mensaje</th><th>Producto</th><th class="n">Cant.</th><th class="n">Disponible</th></tr></thead><tbody>
     ${r.items.map((i,k)=>`<tr><td data-l="Mensaje">${esc(i.texto)}<div class="mut">${i.precio?plata(i.precio):''}</div></td><td data-l="Producto"><select data-k="${k}">${opts(i.prod)}</select></td>
-      <td class="n" data-l="Cant."><input class="qty" type="number" step="1" min="0" data-c="${k}" value="${i.cantidad}"></td><td class="n" data-l="Disponible" id="d${k}"></td></tr>`).join('')}</tbody></table></div>
+      <td class="n" data-l="Cant."><input class="qty" type="number" step="1" min="0" data-c="${k}" value="${i.cantidad}"></td><td class="n" data-l="Disponible" id="d${k}"></td></tr>`).join('')}</tbody></table></div><p><button class="sm" id="bMasP">Agregar producto</button> <span class="mut">Para quitar uno, poné cantidad 0.</span></p>
     ${admin()?'<label><input type="checkbox" id="recordar" checked> Recordar cómo se llaman en Flamingo los productos que elegí a mano</label>':''}
     <label for="nota">Nota</label><input id="nota"><div id="cMsg"></div><p class="row"><button class="pri" id="bCargar">Guardar pedido</button></p></div>`;
     const byId=Object.fromEntries(prods.map(p=>[p.producto_id,p]));
     const revisar=()=>{let ok=true;const ped={};r.items.forEach((i,k)=>{const id=out.querySelector(`[data-k="${k}"]`).value,c=num(out.querySelector(`[data-c="${k}"]`).value);if(id)ped[id]=(ped[id]||0)+c});
-      r.items.forEach((i,k)=>{const id=out.querySelector(`[data-k="${k}"]`).value,td=$('#d'+k);if(!id){td.innerHTML='<b style="color:var(--bad)">Elegir</b>';ok=false;return}
+      r.items.forEach((i,k)=>{const id=out.querySelector(`[data-k="${k}"]`).value,td=$('#d'+k);if(!id&&(i.extra||!num(out.querySelector(`[data-c="${k}"]`).value))){td.innerHTML='';return}if(!id){td.innerHTML='<b style="color:var(--bad)">Elegir</b>';ok=false;return}
         const p=byId[id],falta=ped[id]>p.disp,c=num(out.querySelector(`[data-c="${k}"]`).value),difP=i.precio&&c&&p.precio&&Math.abs(num(p.precio)*c-i.precio)>1;td.innerHTML=`<b style="color:${falta?'var(--bad)':'var(--ok)'}">${fmt(p.disp)}</b>${falta?'<div class="mut">No alcanza</div>':''}${difP?'<div class="mut" style="color:var(--warn)">Precio distinto: revisá el producto</div>':''}`;if(falta)ok=false});
       if(emp&&!emp.habilitada)ok=false;$('#bCargar').disabled=!ok;return ok};
+    $('#bMasP').onclick=()=>{const k=r.items.length;r.items.push({cantidad:1,texto:'',precio:null,extra:true});
+      out.querySelector('tbody').insertAdjacentHTML('beforeend',`<tr><td data-l="Mensaje"><span class="mut">Agregado a mano</span></td><td data-l="Producto"><select data-k="${k}">${opts(null)}</select></td><td class="n" data-l="Cant."><input class="qty" type="number" step="1" min="0" data-c="${k}" value="1"></td><td class="n" data-l="Disponible" id="d${k}"></td></tr>`);revisar()};
     out.addEventListener('change',revisar);out.addEventListener('input',revisar);revisar();
     $('#bCargar').onclick=async e=>{if(!revisar())return;const b=e.target,m=$('#cMsg');b.disabled=true;
       try{let numero=emp?.numero;
         if(!emp){numero=$('#eN').value.trim();if(!numero||!$('#eNo').value.trim())throw new Error('Completá número y nombre de la emprendedora');
           if(!$('#eH').checked)throw new Error('Confirmá que verificaste en el marketplace que está habilitada');
           const {error}=await sb.from('emprendedoras').insert({local_id:L.id,numero,nombre:$('#eNo').value.trim(),telefono:$('#eT').value.trim()||null,habilitada:true});if(error)throw error}
-        const items=r.items.map((i,k)=>({producto_id:Number(out.querySelector(`[data-k="${k}"]`).value),cantidad:num(out.querySelector(`[data-c="${k}"]`).value),precio:i.precio})).filter(i=>i.cantidad>0);
+        const items=r.items.map((i,k)=>{const id=Number(out.querySelector(`[data-k="${k}"]`).value),c=num(out.querySelector(`[data-c="${k}"]`).value);return{producto_id:id,cantidad:c,precio:i.extra||!i.precio?num(byId[id]?.precio)*c:i.precio}}).filter(i=>i.producto_id&&i.cantidad>0);
         const {data:id,error}=await sb.rpc('cargar_pedido',{p_local:L.id,p_emprendedora:numero,p_items:items,p_flamingo:r.flamingo||null,p_total:r.total||null,p_entrega:r.entrega||null,p_texto:t,p_nota:$('#nota').value||null});
         if(error)throw error;
-        if($('#recordar')?.checked)for(const[k,i]of r.items.entries()){const id2=Number(out.querySelector(`[data-k="${k}"]`).value);if(i.prod?.producto_id!==id2){const p=byId[id2];await sb.from('productos').update({alias:[...new Set([...(p.alias||[]),i.texto])]}).eq('id',id2)}}
+        if($('#recordar')?.checked)for(const[k,i]of r.items.entries()){const id2=Number(out.querySelector(`[data-k="${k}"]`).value);if(!i.extra&&id2&&i.prod?.producto_id!==id2){const p=byId[id2];await sb.from('productos').update({alias:[...new Set([...(p.alias||[]),i.texto])]}).eq('id',id2)}}
         $('#wa').value='';out.innerHTML=`<div class="card">${msg('Pedido #'+id+' guardado. El stock quedó reservado.')}<p class="row"><button class="pri" id="bCar">Descargar carrito para Grido</button><button id="bVer">Ver pedidos</button></p></div>`;
         $('#bCar').onclick=()=>carrito(id);$('#bVer').onclick=()=>ir('pedidos');
       }catch(err){m.innerHTML=msg(errTxt(err),'bad');b.disabled=false}};

@@ -519,3 +519,16 @@ do $$ declare f text; begin
     execute format('grant execute on function public.%s to authenticated, service_role', f);
   end loop;
 end $$;
+
+-- ===== v3 (2026-12-22): datos de delivery =====
+alter table public.ventas add column if not exists direccion text, add column if not exists telefono text, add column if not exists entrega_hora text;
+create or replace function public.registrar_venta(p_local bigint, p_medio text, p_items jsonb, p_canal text, p_cliente text, p_direccion text, p_telefono text, p_hora text)
+returns bigint language plpgsql security definer set search_path = public as $$
+declare v_id bigint;
+begin
+  v_id := public.registrar_venta(p_local, p_medio, p_items, p_canal, p_cliente);
+  update public.ventas set direccion = nullif(trim(p_direccion),''), telefono = nullif(trim(p_telefono),''), entrega_hora = nullif(trim(p_hora),'') where id = v_id;
+  return v_id;
+end $$;
+revoke execute on function public.registrar_venta(bigint,text,jsonb,text,text,text,text,text) from anon, public;
+grant execute on function public.registrar_venta(bigint,text,jsonb,text,text,text,text,text) to authenticated, service_role;

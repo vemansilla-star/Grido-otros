@@ -328,7 +328,7 @@ async function movimientos(prods){
 
 /* ---------- venta mostrador / delivery ---------- */
 const CAT={coca:'Coca-Cola',helado:'Helados',efectivo:'Otros',mixto:'Mixto'};
-let carro=[],grpV='',canalV='mostrador';
+let carro=[],grpV='',canalV='mostrador',dlv={cli:'',tel:'',dir:'',hora:'',envio:''};
 async function vVenta(aviso){
   const [{data:g,error:e1},coca]=await Promise.all([sb.from('productos').select('id,grupo,nombre,precio,codigo').eq('local_id',L.id).eq('modulo','grido').eq('activo',true).order('grupo').order('nombre'),stock('coca')]);
   if(e1)throw e1;
@@ -343,20 +343,23 @@ async function vVenta(aviso){
     const ws=q.split(' ').filter(Boolean);const lst=prods.filter(p=>(!grpV||p.grupo===grpV)&&(!qd||p.codigo===qd||ws.length&&ws.every(w=>norm(p.nombre).includes(w))));
     $('#vT').innerHTML=lst.length?lst.map(p=>{const c=enCarro(p.id),sin=p.stock!==undefined&&p.stock-(c?.cantidad||0)<=0&&!c;
       return`<button class="tile ${c?'sel':''}" data-add="${p.id}" ${sin?'disabled':''}>${c?`<span class="bd">${fmt(c.cantidad)}</span>`:''}<span style="padding-right:30px">${esc(p.nombre)}</span><span><span class="pr">${plata(p.precio)}</span>${p.stock!==undefined?`<span class="g"> · stock ${fmt(p.stock)}</span>`:grpV?'':`<span class="g"> · ${esc(p.grupo)}</span>`}</span></button>`}).join(''):'<p class="mut">No encontré productos.</p>'};
-  const total=()=>carro.reduce((s,c)=>s+c.cantidad*c.precio,0);
+  const envio=()=>canalV==='delivery'?num(dlv.envio):0;const total=()=>carro.reduce((s,c)=>s+c.cantidad*c.precio,0)+envio();
   const cart=()=>{$('#vC').innerHTML=`<div class="row" style="gap:6px"><button class="sm ${canalV==='mostrador'?'on':''}" data-canal="mostrador">Mostrador</button><button class="sm ${canalV==='delivery'?'on':''}" data-canal="delivery">Delivery</button></div>
-    ${canalV==='delivery'?'<input id="vCli" placeholder="Cliente / dirección" style="margin-top:8px">':''}
+    ${canalV==='delivery'?`<div class="row" style="gap:6px;margin-top:6px"><input id="vCli" placeholder="Cliente" value="${esc(dlv.cli)}"><input id="vTel" type="tel" placeholder="Teléfono" value="${esc(dlv.tel)}"></div><input id="vDir" placeholder="Dirección" value="${esc(dlv.dir)}" style="margin-top:6px"><div class="row" style="gap:6px;margin-top:6px"><div><label for="vHo" style="margin:0">Hora de entrega</label><input id="vHo" type="time" value="${esc(dlv.hora)}"></div><div><label for="vEn" style="margin:0">Costo de envío</label><input id="vEn" type="number" min="0" step="0.01" value="${esc(dlv.envio)}" placeholder="0"></div></div>`:''}
     <div style="max-height:40vh;overflow:auto;margin-top:8px">${carro.length?carro.map((c,i)=>`<div class="cl"><span>${esc(c.nombre)}<div class="mut">${plata(c.precio)} c/u</div></span><button class="sm" data-menos="${i}" aria-label="Menos">−</button><b>${fmt(c.cantidad)}</b><button class="sm" data-mas="${i}" aria-label="Más">+</button><b style="min-width:80px;text-align:right">${plata(c.cantidad*c.precio)}</b></div>`).join(''):'<p class="mut">Tocá los productos para agregarlos.</p>'}</div>
     <details style="margin-top:6px"><summary class="mut">Agregar otro importe</summary><div class="row"><input id="vON" placeholder="Detalle"><input id="vOP" type="number" min="0" step="0.01" placeholder="Precio" style="flex:0 0 110px"><button class="sm" id="vOA">Agregar</button></div></details>
-    <div class="tot"><span>$</span><span>${num(total()).toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2})}</span></div>
+    <div class="tot"><span>$</span><span id="vTotN">${num(total()).toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2})}</span></div>
     <select id="vMp" aria-label="Medio de pago"><option value="efectivo">Efectivo</option><option value="mercadopago">Mercado Pago</option><option value="transferencia">Transferencia</option><option value="tarjeta">Tarjeta</option></select>
     <div id="vM"></div><div class="row" style="margin-top:8px"><button class="pri" id="vOk" style="flex:1;font-size:20px;min-height:54px" ${carro.length?'':'disabled'}>Confirmar</button>${carro.length?'<button class="bad" id="vX">Vaciar</button>':''}</div>`;
+    ['vCli','vTel','vDir','vHo','vEn'].forEach((k,i)=>{const el=$('#'+k);if(el)el.oninput=()=>{dlv[['cli','tel','dir','hora','envio'][i]]=el.value;if(k==='vEn')$('#vTotN').textContent=num(total()).toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2})}});
     $('#vOA').onclick=()=>{const n=$('#vON').value.trim()||'Varios',pr=num($('#vOP').value);if(pr<=0)return;carro.push({nombre:n,cantidad:1,precio:pr});cart()};
     const vx=$('#vX');if(vx)vx.onclick=()=>{carro=[];cart();tiles()};
-    $('#vOk').onclick=async e=>{e.target.disabled=true;const cli=$('#vCli')?.value||null;
-      const {data:id,error}=await sb.rpc('registrar_venta',{p_local:L.id,p_medio:$('#vMp').value,p_items:carro.map(c=>c.producto_id?{producto_id:c.producto_id,cantidad:c.cantidad}:{nombre:c.nombre,cantidad:c.cantidad,precio:c.precio}),p_canal:canalV,p_cliente:cli});
+    $('#vOk').onclick=async e=>{const del=canalV==='delivery';if(del&&(!dlv.dir.trim()||!dlv.tel.trim()))return $('#vM').innerHTML=msg('Para delivery cargá dirección y teléfono.','bad');e.target.disabled=true;
+      const items=carro.map(c=>c.producto_id?{producto_id:c.producto_id,cantidad:c.cantidad}:{nombre:c.nombre,cantidad:c.cantidad,precio:c.precio});if(del&&num(dlv.envio)>0)items.push({nombre:'Envío delivery',cantidad:1,precio:num(dlv.envio)});
+      const {data:id,error}=await sb.rpc('registrar_venta',{p_local:L.id,p_medio:$('#vMp').value,p_items:items,p_canal:canalV,p_cliente:del?dlv.cli:null,p_direccion:del?dlv.dir:null,p_telefono:del?dlv.tel:null,p_hora:del?dlv.hora:null});
       if(error){$('#vM').innerHTML=msg(errTxt(error),'bad');e.target.disabled=false;return}
-      const t=total();carro=[];vVenta(`<div class="card" style="text-align:center"><div class="mut">Ticket de retiro</div><div class="big">N° ${id}</div><div>${plata(t)} · ${canalV==='delivery'?'Delivery':'Mostrador'} · queda sin facturar</div></div>`)}};
+      const t=total();carro=[];dlv={cli:'',tel:'',dir:'',hora:'',envio:''};await vVenta(`<div class="card" style="text-align:center"><div class="mut">Ticket de retiro</div><div class="big">N° ${id}</div><div>${plata(t)} · ${del?'Delivery':'Mostrador'} · queda sin facturar</div><p><button class="pri" id="vPrint">Imprimir</button></p></div>`);
+      $('#vPrint').onclick=async()=>{const {data:v}=await sb.from('ventas').select('*').eq('id',id).single();if(v)imprimir(v)};$('#vPrint').click()}};
   const add=id=>{const p=byId[id];const c=enCarro(p.id);if(p.stock!==undefined&&(c?.cantidad||0)+1>p.stock)return;if(c)c.cantidad++;else carro.push({producto_id:p.id,nombre:p.nombre,precio:p.precio,cantidad:1});cart();tiles()};
   app.onclick=e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
     if(d.g!==undefined){grpV=d.g;app.querySelectorAll('[data-g]').forEach(b=>b.classList.toggle('on',b.dataset.g===grpV));tiles()}
@@ -369,6 +372,20 @@ async function vVenta(aviso){
   tiles();cart();
 }
 
+/* ---------- impresión ticket 80 mm ---------- */
+function imprimir(v){
+  const its=(v.items||[]).map(i=>`<tr><td>${fmt(i.cantidad)} ${esc(i.nombre)}</td><td class="r">${plata(num(i.cantidad)*num(i.precio))}</td></tr>`).join('');
+  const del=v.canal==='delivery';
+  const h=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Ticket ${v.id}</title><style>@page{size:80mm auto;margin:3mm}body{font:13px/1.35 Arial,sans-serif;width:72mm;margin:0;color:#000}h1{font-size:16px;text-align:center;margin:0}.c{text-align:center}.big{font-size:26px;font-weight:800;text-align:center;margin:4px 0}table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}.r{text-align:right;white-space:nowrap}.t{border-top:1px dashed #000;font-size:17px;font-weight:800}.box{border:1px solid #000;padding:4px;margin:6px 0}hr{border:0;border-top:1px dashed #000}</style></head><body>
+  <h1>${esc(L.empresa?.nombre||'')} ${esc(L.nombre)}</h1><div class="c">TICKET DE RETIRO</div><div class="big">N° ${v.id}</div><div class="c">${fecha(v.fecha)} · ${del?'DELIVERY':'MOSTRADOR'}</div>
+  ${del?`<div class="box">${v.cliente?`<b>${esc(v.cliente)}</b><br>`:''}${esc(v.direccion||'')}<br>Tel: ${esc(v.telefono||'')}${v.entrega_hora?`<br><b>Entrega: ${esc(v.entrega_hora)} hs</b>`:''}</div>`:''}
+  <hr><table>${its}<tr class="t"><td>TOTAL</td><td class="r">${plata(v.total)}</td></tr></table><div>Pago: ${esc(v.medio_pago)}</div><hr>
+  <div class="c">${v.estado==='facturada'?`Facturado ${esc(v.sistema_factura||'')} N° ${esc(v.factura_numero||'')}`:'Pendiente de facturar'}</div><div class="c" style="font-size:11px">Comprobante interno de retiro · No válido como factura</div></body></html>`;
+  const f=document.createElement('iframe');f.style.cssText='position:fixed;width:0;height:0;border:0';document.body.appendChild(f);
+  f.contentDocument.open();f.contentDocument.write(h);f.contentDocument.close();
+  setTimeout(()=>{f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>f.remove(),2000)},300);
+}
+
 /* ---------- tickets de retiro ---------- */
 let filtroT='pendiente';
 async function vTickets(){
@@ -377,13 +394,13 @@ async function vTickets(){
   const pend=data.filter(v=>v.estado==='pendiente').reduce((s,v)=>s+num(v.total),0),adm=admin(),sel=adm&&filtroT==='pendiente';
   app.innerHTML=`<div class="card"><h2>Tickets de retiro</h2><p class="mut">Los tickets se hacen desde <b>Venta</b>. Acá se controlan y se marcan como facturados.</p><div class="row" style="margin-bottom:8px">${[['pendiente','Sin facturar'],['facturada','Facturados'],['anulada','Anulados'],['todos','Todos']].map(([k,t])=>`<button class="sm ${k===filtroT?'on':''}" data-ft="${k}">${t}</button>`).join('')}<button class="sm" id="tX">Excel</button></div>
   ${filtroT==='pendiente'?`<p>Total sin facturar: <b>${plata(pend)}</b></p>`:''}
-  ${data.length?`<div class="scroll"><table class="stack"><thead><tr>${sel?'<th><input type="checkbox" id="tAll" aria-label="Todos"></th>':''}<th>Ticket</th><th>Detalle</th><th class="n">Total</th><th>Estado</th>${adm?'<th></th>':''}</tr></thead><tbody>
-  ${data.map(v=>`<tr>${sel?`<td><input type="checkbox" data-sel="${v.id}" aria-label="Ticket ${v.id}"></td>`:''}<td data-l="Ticket"><b>N° ${v.id}</b><div class="mut">${fecha(v.fecha)} · ${CAT[v.categoria]||esc(v.categoria)} · ${v.canal==='delivery'?'Delivery':'Mostrador'} · ${esc(v.medio_pago)}</div>${v.cliente?`<div class="mut">${esc(v.cliente)}</div>`:''}</td>
+  ${data.length?`<div class="scroll"><table class="stack"><thead><tr>${sel?'<th><input type="checkbox" id="tAll" aria-label="Todos"></th>':''}<th>Ticket</th><th>Detalle</th><th class="n">Total</th><th>Estado</th><th></th></tr></thead><tbody>
+  ${data.map(v=>`<tr>${sel?`<td><input type="checkbox" data-sel="${v.id}" aria-label="Ticket ${v.id}"></td>`:''}<td data-l="Ticket"><b>N° ${v.id}</b><div class="mut">${fecha(v.fecha)} · ${CAT[v.categoria]||esc(v.categoria)} · ${v.canal==='delivery'?'Delivery':'Mostrador'} · ${esc(v.medio_pago)}</div>${v.canal==='delivery'?`<div class="mut">${esc([v.cliente,v.direccion,v.telefono,v.entrega_hora?'a las '+v.entrega_hora:''].filter(Boolean).join(' · '))}</div>`:''}</td>
   <td data-l="Detalle">${(v.items||[]).map(i=>fmt(i.cantidad)+' '+esc(i.nombre)).join('<br>')}</td><td class="n" data-l="Total">${plata(v.total)}</td>
   <td data-l="Estado"><span class="pill p-${v.estado==='pendiente'?'sin':v.estado}">${v.estado==='pendiente'?'Sin facturar':v.estado==='facturada'?'Facturado':'Anulado'}</span>${v.factura_numero?`<div class="mut">${esc(v.sistema_factura)} ${esc(v.factura_numero)}</div>`:''}${v.motivo_anulacion?`<div class="mut">${esc(v.motivo_anulacion)}</div>`:''}</td>
-  ${adm?`<td>${v.estado==='pendiente'?`<button class="sm bad" data-an="${v.id}">Anular</button>`:''}</td>`:''}</tr>`).join('')}</tbody></table></div>
+  <td><div class="row" style="gap:6px">${v.estado!=='anulada'?`<button class="sm" data-pr="${v.id}">Imprimir</button>`:''}${adm&&v.estado==='pendiente'?`<button class="sm bad" data-an="${v.id}">Anular</button>`:''}</div></td></tr>`).join('')}</tbody></table></div>
   ${sel?'<p><button class="ok" id="tFac">Marcar seleccionados como facturados</button></p>':''}`:'<p class="mut">No hay tickets en esta vista.</p>'}</div>`;
-  app.onclick=e=>{const d=e.target.dataset;if(d.ft){filtroT=d.ft;vTickets()}
+  app.onclick=e=>{const d=e.target.dataset;if(d.ft){filtroT=d.ft;vTickets()}if(d.pr)imprimir(data.find(v=>v.id==d.pr));
     if(d.an){abrir(`<h2>Anular ticket N° ${d.an}</h2><label for="aM">Motivo</label><input id="aM"><div id="aR"></div><div class="row"><button class="bad" id="aOk">Anular</button><button data-cerrar>Cancelar</button></div>`);
       $('#aOk').onclick=async()=>{const {error}=await sb.rpc('anular_venta',{p_venta:Number(d.an),p_motivo:$('#aM').value});if(error)$('#aR').innerHTML=msg(errTxt(error),'bad');else{cerrar();vTickets()}}}};
   const all=$('#tAll');if(all)all.onchange=()=>app.querySelectorAll('[data-sel]').forEach(c=>c.checked=all.checked);
@@ -392,7 +409,7 @@ async function vTickets(){
     $('#fOk').onclick=async()=>{if(!$('#fN').value.trim())return $('#fR').innerHTML=msg('Cargá el número de factura.','bad');
       const {error}=await sb.from('ventas').update({estado:'facturada',sistema_factura:$('#fS').value,factura_numero:$('#fN').value.trim(),facturada_en:new Date().toISOString(),facturada_por:yo.id}).in('id',ids).eq('estado','pendiente');
       if(error)$('#fR').innerHTML=msg(errTxt(error),'bad');else{cerrar();vTickets()}}};
-  $('#tX').onclick=()=>bajar(`tickets-retiro-${dia()}.xlsx`,libro([['Tickets',data.map(v=>({Ticket:v.id,Fecha:fecha(v.fecha),Tipo:CAT[v.categoria]||v.categoria,Canal:v.canal,Cliente:v.cliente||'','Medio de pago':v.medio_pago,Detalle:(v.items||[]).map(i=>i.cantidad+' '+i.nombre).join(', '),Total:num(v.total),Estado:v.estado==='pendiente'?'Sin facturar':v.estado,Sistema:v.sistema_factura||'','N° factura':v.factura_numero||''}))]]));
+  $('#tX').onclick=()=>bajar(`tickets-retiro-${dia()}.xlsx`,libro([['Tickets',data.map(v=>({Ticket:v.id,Fecha:fecha(v.fecha),Tipo:CAT[v.categoria]||v.categoria,Canal:v.canal,Cliente:v.cliente||'',Dirección:v.direccion||'',Teléfono:v.telefono||'','Hora entrega':v.entrega_hora||'','Medio de pago':v.medio_pago,Detalle:(v.items||[]).map(i=>i.cantidad+' '+i.nombre).join(', '),Total:num(v.total),Estado:v.estado==='pendiente'?'Sin facturar':v.estado,Sistema:v.sistema_factura||'','N° factura':v.factura_numero||''}))]]));
 }
 
 /* ---------- cierre de caja ---------- */
@@ -400,7 +417,7 @@ const DEN=[20000,10000,2000,1000,500,200,100,50,20,10];
 async function vCaja(){
   const {data:hist,error}=await sb.from('caja_cierres').select('*').eq('local_id',L.id).order('fecha',{ascending:false}).order('creado',{ascending:false}).limit(60);if(error)throw error;
   const ult=hist[0];
-  app.innerHTML=`<form id="fC" class="card"><h2>Cierre de caja</h2><p class="mut">Compara el efectivo contado contra Smartfran y los tickets de retiro en efectivo del día.</p>
+  app.innerHTML=`<form id="fC" class="card"><h2>Cierre de caja</h2><p class="mut">Esperado = fondo inicial + efectivo de Smartfran + tickets de retiro en efectivo del día − retiros − gastos. Los tickets ya facturados en Smartfran no se suman (ya están en Smartfran).</p>
   <div class="row"><div><label for="cF">Fecha</label><input type="date" id="cF" value="${dia()}"></div><div><label for="cTu">Turno</label><select id="cTu"><option value="mañana">Mañana</option><option value="tarde">Tarde</option><option value="noche">Noche</option><option value="unico" selected>Día completo</option></select></div><div><label for="cCa">Cajero/a</label><input id="cCa" value="${esc(yo.nombre)}"></div></div>
   <h3>Lo que dice el sistema</h3><div class="row"><div><label for="cFi">Fondo inicial</label><input type="number" step="0.01" id="cFi" value="${esc(ult?.fondo_siguiente??'')}"></div><div><label for="cVs">Efectivo según Smartfran</label><input type="number" step="0.01" id="cVs" required></div><div><label for="cVr">Tickets de retiro en efectivo</label><input type="number" step="0.01" id="cVr"></div></div>
   <div class="row"><div><label for="cRe">Retiros</label><input type="number" step="0.01" id="cRe" value="0"></div><div><label for="cGa">Gastos pagados con caja</label><input type="number" step="0.01" id="cGa" value="0"></div></div>
@@ -415,7 +432,7 @@ async function vCaja(){
   const calc=()=>{const esp=num($('#cFi').value)+num($('#cVs').value)+num($('#cVr').value)-num($('#cRe').value)-num($('#cGa').value);let con=num($('#bMon').value);DEN.forEach(d=>con+=d*num($('#b'+d).value));const dif=con-esp;
     $('#kE').textContent=plata(esp);$('#kC').textContent=plata(con);$('#kD').textContent=plata(dif);$('#kD').style.color=Math.abs(dif)<.5?'var(--ok)':dif<0?'var(--bad)':'var(--warn)';return{con,dif}};
   const tickets=async()=>{const a=new Date($('#cF').value+'T00:00'),b=new Date(a.getTime()+864e5);
-    const {data}=await sb.from('ventas').select('total').eq('local_id',L.id).eq('medio_pago','efectivo').neq('estado','anulada').gte('fecha',a.toISOString()).lt('fecha',b.toISOString());
+    const {data}=await sb.from('ventas').select('total').eq('local_id',L.id).eq('medio_pago','efectivo').neq('estado','anulada').or('sistema_factura.is.null,sistema_factura.neq.Smartfran').gte('fecha',a.toISOString()).lt('fecha',b.toISOString());
     $('#cVr').value=(data||[]).reduce((s,v)=>s+num(v.total),0);calc()};
   f.addEventListener('input',calc);$('#cF').addEventListener('change',tickets);calc();tickets();
   f.onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;const {con,dif}=calc();

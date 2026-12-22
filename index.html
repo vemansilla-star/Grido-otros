@@ -77,7 +77,7 @@ const SB_URL='https://cjhtsnyowciamqlfrmuc.supabase.co';
 const SB_KEY='sb_publishable_I_g6BeB0ltHmoc8e9PZlKQ_7Uyi_cMb';
 const DOMINIO='grido-otros.app';
 const BUCKET='archivos';
-const ACCESO_EMP=false; // se activa cuando esté actualizada la función admin-usuarios
+const ACCESO_EMP=true;
 const sb=supabase.createClient(SB_URL,SB_KEY);
 const $=s=>document.querySelector(s), app=$('#app');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

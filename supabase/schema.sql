@@ -359,3 +359,163 @@ create policy archivos_subir on storage.objects for insert to authenticated
   with check (bucket_id = 'archivos' and public.es_miembro(((storage.foldername(name))[1])::bigint));
 create policy archivos_ver on storage.objects for select to authenticated
   using (bucket_id = 'archivos' and public.es_miembro(((storage.foldername(name))[1])::bigint));
+
+-- ===== Permisos (aplicados en producción) =====
+grant usage on schema public to authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant all on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to authenticated, service_role;
+
+-- ===== v2 (2026-12-22) =====
+-- Grido Otros v2: emprendedoras con acceso, insumos, editar pedidos, mostrador/delivery
+alter table public.miembros drop constraint if exists miembros_rol_check;
+alter table public.miembros add constraint miembros_rol_check check (rol in ('admin','staff','emprendedora'));
+alter table public.miembros add column if not exists emprendedora text;
+alter table public.productos drop constraint if exists productos_modulo_check;
+alter table public.productos add constraint productos_modulo_check check (modulo in ('viabana','coca','insumo','grido'));
+alter table public.ventas drop constraint if exists ventas_categoria_check;
+alter table public.ventas add constraint ventas_categoria_check check (categoria in ('coca','efectivo','helado','mixto'));
+alter table public.ventas add column if not exists canal text not null default 'mostrador' check (canal in ('mostrador','delivery'));
+alter table public.ventas add column if not exists cliente text;
+
+create or replace function public.es_miembro(p_local bigint) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.es_super() or exists (select 1 from public.miembros m join public.perfiles p on p.id = m.usuario_id
+    where m.usuario_id = auth.uid() and m.local_id = p_local and m.rol in ('admin','staff') and p.activo)
+$$;
+create or replace function public.mi_emprendedora(p_local bigint) returns text
+language sql stable security definer set search_path = public as $$
+  select m.emprendedora from public.miembros m join public.perfiles p on p.id = m.usuario_id
+  where m.usuario_id = auth.uid() and m.local_id = p_local and m.rol = 'emprendedora' and p.activo limit 1
+$$;
+
+create policy leer_emp on public.locales for select to authenticated using (public.mi_emprendedora(id) is not null);
+create policy leer_emp on public.empresas for select to authenticated
+  using (exists (select 1 from public.locales l where l.empresa_id = empresas.id and public.mi_emprendedora(l.id) is not null));
+create policy leer_emp on public.emprendedoras for select to authenticated using (numero = public.mi_emprendedora(local_id));
+create policy leer_emp on public.productos for select to authenticated
+  using (modulo in ('viabana','insumo') and public.mi_emprendedora(local_id) is not null);
+create policy leer_emp on public.pedidos for select to authenticated using (emprendedora = public.mi_emprendedora(local_id));
+create policy leer_emp on public.pedido_items for select to authenticated
+  using (exists (select 1 from public.pedidos o where o.id = pedido_id and o.emprendedora = public.mi_emprendedora(o.local_id)));
+
+drop policy if exists archivos_subir on storage.objects;
+drop policy if exists archivos_ver on storage.objects;
+create policy archivos_subir on storage.objects for insert to authenticated
+  with check (bucket_id = 'archivos' and (public.es_miembro(((storage.foldername(name))[1])::bigint)
+    or ((storage.foldername(name))[2] = 'emp' and (storage.foldername(name))[3] = auth.uid()::text
+        and public.mi_emprendedora(((storage.foldername(name))[1])::bigint) is not null)));
+create policy archivos_ver on storage.objects for select to authenticated
+  using (bucket_id = 'archivos' and (public.es_miembro(((storage.foldername(name))[1])::bigint)
+    or ((storage.foldername(name))[2] = 'emp' and (storage.foldername(name))[3] = auth.uid()::text)));
+
+create or replace function public.stock_pedido(p_local bigint)
+returns table(producto_id bigint, modulo text, codigo text, nombre text, unidad text, precio numeric, disp numeric, orden int)
+language sql stable security definer set search_path = public as $$
+  select s.producto_id, s.modulo, s.codigo, s.nombre, s.unidad, s.precio, s.stock - s.reservado, s.orden
+  from public.stock s
+  where s.local_id = p_local and s.modulo in ('viabana','insumo') and s.activo
+    and (public.es_miembro(p_local) or public.mi_emprendedora(p_local) is not null)
+  order by s.modulo desc, s.orden, s.nombre
+$$;
+
+drop function if exists public.cargar_pedido(bigint,text,jsonb,text,numeric,text,text,text);
+create or replace function public.cargar_pedido(p_local bigint, p_emprendedora text, p_items jsonb, p_flamingo text default null,
+  p_total numeric default null, p_entrega text default null, p_texto text default null, p_nota text default null, p_comprobante text default null)
+returns bigint language plpgsql security definer set search_path = public as $$
+declare v_emp public.emprendedoras; v_id bigint; it jsonb; v_prod public.productos; v_cant numeric; v_disp numeric; v_es_emp boolean;
+begin
+  v_es_emp := not public.es_miembro(p_local);
+  if v_es_emp and coalesce(public.mi_emprendedora(p_local),'#') <> p_emprendedora then raise exception 'Sin permiso en este local'; end if;
+  if v_es_emp and p_comprobante is null then raise exception 'Falta la foto del comprobante de pago'; end if;
+  select * into v_emp from public.emprendedoras where local_id = p_local and numero = p_emprendedora;
+  if v_emp.numero is null then raise exception 'La emprendedora % no está cargada', p_emprendedora; end if;
+  if not v_emp.habilitada then raise exception '% no está habilitada para pedir: %', v_emp.nombre, coalesce(v_emp.motivo_bloqueo,'bloqueada'); end if;
+  if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then raise exception 'El pedido está vacío'; end if;
+  if nullif(trim(p_flamingo),'') is not null and exists (select 1 from public.pedidos where local_id = p_local and numero_flamingo = trim(p_flamingo) and estado <> 'anulado') then
+    raise exception 'El pedido Flamingo % ya está cargado', p_flamingo; end if;
+  perform pg_advisory_xact_lock(p_local);
+  insert into public.pedidos(local_id, emprendedora, numero_flamingo, total_flamingo, forma_entrega, texto_original, nota, comprobante_path)
+  values (p_local, p_emprendedora, nullif(trim(p_flamingo),''), p_total, p_entrega, p_texto, nullif(trim(p_nota),''), p_comprobante) returning id into v_id;
+  for it in select * from jsonb_array_elements(p_items) loop
+    v_cant := (it->>'cantidad')::numeric;
+    if v_cant is null or v_cant <= 0 then raise exception 'Cantidad inválida'; end if;
+    select * into v_prod from public.productos where id = (it->>'producto_id')::bigint and local_id = p_local and modulo in ('viabana','insumo') and activo;
+    if v_prod.id is null then raise exception 'Producto no disponible'; end if;
+    insert into public.pedido_items(pedido_id, producto_id, cantidad, precio)
+    values (v_id, v_prod.id, v_cant, case when v_prod.modulo='insumo' then v_prod.precio else (it->>'precio')::numeric end);
+    if v_prod.modulo = 'viabana' then
+      v_disp := public.disponible(v_prod.id);
+      if v_disp < 0 then raise exception 'No hay stock suficiente de %: quedan % disponibles', v_prod.nombre, greatest(v_disp + v_cant,0); end if;
+    end if;
+  end loop;
+  return v_id;
+end $$;
+
+create or replace function public.editar_pedido(p_pedido bigint, p_items jsonb)
+returns void language plpgsql security definer set search_path = public as $$
+declare v public.pedidos; it jsonb; v_prod public.productos; v_cant numeric; v_disp numeric;
+begin
+  select * into v from public.pedidos where id = p_pedido for update;
+  if v.id is null or not public.es_miembro(v.local_id) then raise exception 'Pedido inexistente'; end if;
+  if v.estado not in ('pendiente','cargado') then raise exception 'Solo se editan pedidos sin entregar'; end if;
+  if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then raise exception 'El pedido no puede quedar vacío'; end if;
+  perform pg_advisory_xact_lock(v.local_id);
+  delete from public.pedido_items where pedido_id = p_pedido;
+  for it in select * from jsonb_array_elements(p_items) loop
+    v_cant := (it->>'cantidad')::numeric;
+    if v_cant is null or v_cant <= 0 then raise exception 'Cantidad inválida'; end if;
+    select * into v_prod from public.productos where id = (it->>'producto_id')::bigint and local_id = v.local_id and modulo in ('viabana','insumo');
+    if v_prod.id is null then raise exception 'Producto no disponible'; end if;
+    insert into public.pedido_items(pedido_id, producto_id, cantidad, precio) values (p_pedido, v_prod.id, v_cant, v_prod.precio);
+    if v_prod.modulo = 'viabana' then
+      v_disp := public.disponible(v_prod.id);
+      if v_disp < 0 then raise exception 'No hay stock suficiente de %: quedan % disponibles', v_prod.nombre, greatest(v_disp + v_cant,0); end if;
+    end if;
+  end loop;
+  update public.pedidos set nota = coalesce(nota||' · ','')||'Editado '||to_char(now() at time zone 'America/Argentina/Buenos_Aires','DD/MM HH24:MI') where id = p_pedido;
+end $$;
+
+drop function if exists public.registrar_venta(bigint,text,text,jsonb);
+create or replace function public.registrar_venta(p_local bigint, p_medio text, p_items jsonb, p_canal text default 'mostrador', p_cliente text default null)
+returns bigint language plpgsql security definer set search_path = public as $$
+declare v_id bigint; it jsonb; v_total numeric := 0; v_prod public.productos; v_cant numeric; v_items jsonb := '[]'::jsonb; v_precio numeric; v_mods text[] := '{}';
+begin
+  if not public.es_miembro(p_local) then raise exception 'Sin permiso en este local'; end if;
+  if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then raise exception 'El ticket está vacío'; end if;
+  perform pg_advisory_xact_lock(p_local);
+  insert into public.ventas(local_id, categoria, medio_pago, canal, cliente, total)
+  values (p_local, 'efectivo', coalesce(p_medio,'efectivo'), coalesce(p_canal,'mostrador'), nullif(trim(p_cliente),''), 0) returning id into v_id;
+  for it in select * from jsonb_array_elements(p_items) loop
+    v_cant := (it->>'cantidad')::numeric;
+    if v_cant is null or v_cant <= 0 then raise exception 'Cantidad inválida'; end if;
+    if (it->>'producto_id') is not null then
+      select * into v_prod from public.productos where id = (it->>'producto_id')::bigint and local_id = p_local and modulo in ('coca','grido') and activo;
+      if v_prod.id is null then raise exception 'Producto no disponible'; end if;
+      v_precio := coalesce(v_prod.precio, 0);
+      v_mods := v_mods || v_prod.modulo;
+      if v_prod.modulo = 'coca' then
+        insert into public.movimientos(local_id, producto_id, cantidad, tipo, venta_id, nota)
+        values (p_local, v_prod.id, -v_cant, 'venta', v_id, 'Ticket de retiro #'||v_id);
+      end if;
+      v_items := v_items || jsonb_build_object('producto_id', v_prod.id, 'nombre', v_prod.nombre, 'cantidad', v_cant, 'precio', v_precio);
+    else
+      v_precio := coalesce((it->>'precio')::numeric, 0);
+      v_mods := v_mods || 'otro'::text;
+      v_items := v_items || jsonb_build_object('nombre', coalesce(nullif(trim(it->>'nombre'),''),'Varios'), 'cantidad', v_cant, 'precio', v_precio);
+    end if;
+    v_total := v_total + v_cant * v_precio;
+  end loop;
+  update public.ventas set items = v_items, total = v_total,
+    categoria = case when v_mods <@ array['coca'] then 'coca' when v_mods <@ array['grido'] then 'helado' when v_mods <@ array['otro'] then 'efectivo' else 'mixto' end
+  where id = v_id;
+  return v_id;
+end $$;
+
+do $$ declare f text; begin
+  foreach f in array array['cargar_pedido(bigint,text,jsonb,text,numeric,text,text,text,text)','editar_pedido(bigint,jsonb)',
+    'registrar_venta(bigint,text,jsonb,text,text)','stock_pedido(bigint)','mi_emprendedora(bigint)'] loop
+    execute format('revoke execute on function public.%s from anon, public', f);
+    execute format('grant execute on function public.%s to authenticated, service_role', f);
+  end loop;
+end $$;

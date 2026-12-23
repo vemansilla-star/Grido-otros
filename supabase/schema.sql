@@ -545,3 +545,24 @@ begin
 end $$;
 revoke execute on function public.registrar_venta(bigint,text,jsonb,text,text,text,text,text,text) from anon, public;
 grant execute on function public.registrar_venta(bigint,text,jsonb,text,text,text,text,text,text) to authenticated, service_role;
+
+-- ===== v5 (2026-12-23): compra del Marketplace y entrega por excepción =====
+alter table public.pedidos add column if not exists mkt_compra text, add column if not exists mkt_orden text, add column if not exists mkt_envio text, add column if not exists mkt_total numeric(14,2), add column if not exists entrega_excepcion text;
+create or replace function public.entregar_pedido(p_pedido bigint, p_firma text, p_recibio text, p_excepcion text)
+returns void language plpgsql security definer set search_path = public as $$
+declare v public.pedidos;
+begin
+  select * into v from public.pedidos where id = p_pedido for update;
+  if v.id is null or not public.es_miembro(v.local_id) then raise exception 'Pedido inexistente'; end if;
+  if p_firma is null or length(p_firma) < 100 then raise exception 'Falta la firma'; end if;
+  if coalesce(trim(p_recibio),'') = '' then raise exception 'Falta el nombre de quien recibe'; end if;
+  if v.estado not in ('pendiente','cargado') then raise exception 'El pedido ya está %', v.estado; end if;
+  if v.comprobante_path is null and coalesce(trim(p_excepcion),'') = '' then raise exception 'Falta el comprobante de pago. Para entregar igual, escribí el motivo de la excepción'; end if;
+  update public.pedidos set estado='entregado', entregado_en=now(), entregado_por=auth.uid(), firma=p_firma, recibio_nombre=trim(p_recibio),
+    entrega_excepcion = case when v.comprobante_path is null then trim(p_excepcion) end where id = p_pedido;
+  insert into public.movimientos(local_id, producto_id, cantidad, tipo, pedido_id, nota, usuario)
+  select v.local_id, producto_id, -cantidad, 'entrega', p_pedido, 'Entrega pedido #'||p_pedido||' a '||v.emprendedora, auth.uid()
+  from public.pedido_items where pedido_id = p_pedido;
+end $$;
+revoke execute on function public.entregar_pedido(bigint,text,text,text) from anon, public;
+grant execute on function public.entregar_pedido(bigint,text,text,text) to authenticated, service_role;

@@ -236,8 +236,8 @@ async function vPedidos(){
   const et={pendiente:'Falta cargar en Grido',cargado:'Falta entregar',entregado:'Entregado',anulado:'Anulado'};
   app.innerHTML=`<div class="card"><h2>Pedidos Vía Bana</h2><div class="row" style="margin-bottom:10px">${[['abiertos','Por entregar'],['pendiente','Falta cargar en Grido'],['cargado','Falta entregar'],['entregado','Entregados'],['anulado','Anulados'],['todos','Todos']].map(([k,t])=>`<button class="sm ${k===filtroPed?'on':''}" data-f="${k}">${t}</button>`).join('')}</div>
   ${data.length?`<table class="stack"><thead><tr><th>#</th><th>Emprendedora</th><th>Detalle</th><th>Estado</th><th></th></tr></thead><tbody>${data.map(p=>`<tr>
-  <td data-l="#">${p.id}<div class="mut">${fecha(p.creado)}</div></td><td data-l="Emprendedora">${esc(p.emprendedora)} · ${esc(p.emp?.nombre)}<div class="mut">Flamingo ${esc(p.numero_flamingo||'—')}</div></td>
-  <td data-l="Detalle">${p.items.map(i=>fmt(i.cantidad)+' '+esc(i.prod?.nombre)).join('<br>')}</td><td data-l="Estado"><span class="pill p-${p.estado}">${et[p.estado]}</span>${p.comprobante_path||p.estado==='anulado'?'':'<div class="mut">Sin comprobante</div>'}</td>
+  <td data-l="#">${p.id}<div class="mut">${fecha(p.creado)}</div></td><td data-l="Emprendedora">${esc(p.emprendedora)} · ${esc(p.emp?.nombre)}<div class="mut">Flamingo ${esc(p.numero_flamingo||'—')}${p.mkt_compra?' · Compra #'+esc(p.mkt_compra):''}</div></td>
+  <td data-l="Detalle">${p.items.map(i=>fmt(i.cantidad)+' '+esc(i.prod?.nombre)).join('<br>')}</td><td data-l="Estado"><span class="pill p-${p.estado}">${et[p.estado]}</span>${p.entrega_excepcion?'<div class="mut">Sin comprobante (excepción)</div>':p.comprobante_path||p.estado==='anulado'?'':'<div class="mut">Sin comprobante</div>'}</td>
   <td><div class="row" style="gap:6px"><button class="sm" data-ver="${p.id}">Abrir</button>${['pendiente','cargado'].includes(p.estado)?`<button class="sm" data-edp="${p.id}">Editar</button><button class="sm ok" data-ent="${p.id}">Entregar</button>`:''}</div></td></tr>`).join('')}</tbody></table>`:'<p class="mut">No hay pedidos en esta vista.</p>'}</div>`;
   app.onclick=e=>{const d=e.target.dataset;if(d.f){filtroPed=d.f;vPedidos()}if(d.ver)detalle(data.find(p=>p.id==d.ver));
     if(d.edp)editarPedido(data.find(p=>p.id==d.edp));if(d.ent){detalle(data.find(p=>p.id==d.ent));$('#hEnt')?.scrollIntoView({block:'start'})}};
@@ -258,28 +258,44 @@ async function editarPedido(p){
     e.target.disabled=true;const {error}=await sb.rpc('editar_pedido',{p_pedido:p.id,p_items:items});
     if(error){$('#eR').innerHTML=msg(errTxt(error),'bad');e.target.disabled=false}else{cerrar();vPedidos()}};
 }
+function leerMarketplace(t){
+  const SUP={'⁰':'0','¹':'1','²':'2','³':'3','⁴':'4','⁵':'5','⁶':'6','⁷':'7','⁸':'8','⁹':'9'};
+  const g=re=>{const m=t.match(re);return m?m[1].trim():null};
+  const tm=t.match(/(?:^|\n)\s*Total:\s*\$\s*([\d.,]+)([⁰¹²³⁴⁵⁶⁷⁸⁹]*)/);
+  let total=null;if(tm){total=tm[2]?Number(tm[1].replace(/[.,]/g,'')+'.'+[...tm[2]].map(c=>SUP[c]).join('')):num(tm[1])}
+  const ls=t.split(/\n/).map(x=>x.trim()).filter(Boolean),items=[];
+  ls.forEach((l,k)=>{if(/^\d{7}$/.test(l)&&k>0&&/^\d+$/.test(ls[k-1]))items.push({codigo:l,cantidad:Number(ls[k-1])})});
+  return{compra:g(/Compra\s*#\s*(\d+)/i),orden:g(/Orden\s*#\s*(\d+)/i),envio:g(/env[ií]o:\s*([A-Z0-9-]+)/i),total,items}}
 function detalle(p){
   const ab=['pendiente','cargado'].includes(p.estado);
   abrir(`<h2>Pedido #${p.id} · ${esc(p.emp?.nombre)}</h2><p class="mut">Heladería ${esc(p.emprendedora)} · Flamingo ${esc(p.numero_flamingo||'—')} · ${fecha(p.creado)} · ${esc(p.forma_entrega||'')}</p>
   <table><thead><tr><th>Código</th><th>Producto</th><th class="n">Cant.</th></tr></thead><tbody>${p.items.map(i=>`<tr><td>${esc(i.prod?.codigo)}</td><td>${esc(i.prod?.nombre)}</td><td class="n">${fmt(i.cantidad)}</td></tr>`).join('')}</tbody></table>
   ${p.total_flamingo?`<p>Total Flamingo: <b>${plata(p.total_flamingo)}</b></p>`:''}${p.nota?`<p class="mut">Nota: ${esc(p.nota)}</p>`:''}${p.motivo_anulacion?msg('Anulado: '+p.motivo_anulacion,'bad'):''}
-  <h3>1. Carrito para Grido</h3><div class="row"><button id="bCarr">Descargar carrito</button>${p.estado==='pendiente'?'<button class="pri" id="bCarg">Ya lo cargué en Grido</button>':'<span class="mut">'+(p.cargado_en?'Cargado el '+fecha(p.cargado_en):'')+'</span>'}</div>
+  <h3>1. Carrito para el Marketplace de Grido</h3><div class="row"><button id="bCarr">Descargar Excel del carrito</button>${p.cargado_en?'<span class="mut">Cargado el '+fecha(p.cargado_en)+'</span>':''}</div>
+  ${p.mkt_compra||p.mkt_orden?`<p>Compra Marketplace <b>#${esc(p.mkt_compra||'—')}</b> · Orden #${esc(p.mkt_orden||'—')} · Envío ${esc(p.mkt_envio||'—')}${p.mkt_total?' · Total '+plata(p.mkt_total):''}</p>`:''}
+  ${ab?`<details ${p.estado==='pendiente'?'open':''}><summary class="mut">${p.estado==='pendiente'?'Cuando generes la compra, pegá acá lo que te muestra el Marketplace':'Actualizar datos de la compra del Marketplace'}</summary><textarea id="mkT" rows="4" placeholder="Compra #… Orden #… Nro. de envío…"></textarea><div id="mkR"></div><div class="row"><button class="pri" id="bMk">Guardar compra</button>${p.estado==='pendiente'?'<button id="bCarg">Marcar cargado sin datos</button>':''}</div></details>`:''}
   <h3>2. Comprobante de pago</h3><div id="dComp">${p.comprobante_path?'Cargando…':'<span class="mut">Todavía no se subió.</span>'}</div>
   ${ab?`<div class="row"><input type="file" id="fComp" accept="image/*,application/pdf"><button id="bComp">Subir comprobante</button></div>`:''}
-  ${p.estado==='entregado'?`<h3>3. Entrega</h3><p>Recibió <b>${esc(p.recibio_nombre)}</b> el ${fecha(p.entregado_en)}</p>${String(p.firma).startsWith('data:image/png')?`<img class="comp" src="${esc(p.firma)}" alt="Firma">`:''}`:''}
-  ${ab?`<h3 id="hEnt">3. Entrega con firma</h3><p class="mut">Al confirmar se descuenta del stock.</p><label for="rec">Quién retira</label><input id="rec" value="${esc(p.emp?.nombre)}">
+  ${p.estado==='entregado'?`<h3>3. Entrega</h3><p>Recibió <b>${esc(p.recibio_nombre)}</b> el ${fecha(p.entregado_en)}</p>${p.entrega_excepcion?msg('Entregado sin comprobante: '+p.entrega_excepcion,'warn'):''}${String(p.firma).startsWith('data:image/png')?`<img class="comp" src="${esc(p.firma)}" alt="Firma">`:''}`:''}
+  ${ab?`<h3 id="hEnt">3. Entrega con firma</h3><p class="mut">Al confirmar se descuenta del stock.</p>${p.comprobante_path?'':`${msg('Todavía no hay comprobante de pago. Para entregar igual, escribí el motivo.','warn')}<label for="exc">Motivo de la excepción</label><input id="exc" placeholder="Ej. pagó en efectivo en el local / autorizó Vero">`}<label for="rec">Quién retira</label><input id="rec" value="${esc(p.emp?.nombre)}">
   <label>Firma</label><canvas class="firma" id="cv"></canvas><p><button class="sm" id="lim">Borrar firma</button></p>`:''}
   <div id="dMsg"></div><div class="row">${ab?'<button class="ok" id="bEnt">Confirmar entrega</button>':''}${ab&&admin()?'<button class="bad" id="bAn">Anular</button>':''}<button data-cerrar>Cerrar</button></div>`);
   const out=()=>$('#dMsg');
   if(p.comprobante_path)urlArchivo(p.comprobante_path).then(u=>$('#dComp').innerHTML=/\.pdf$/i.test(p.comprobante_path)?`<a href="${esc(u)}" target="_blank" rel="noopener">Abrir PDF</a>`:`<a href="${esc(u)}" target="_blank" rel="noopener"><img class="comp" src="${esc(u)}" alt="Comprobante"></a>`).catch(e=>$('#dComp').textContent=errTxt(e));
   $('#bCarr').onclick=()=>carrito(p.id).catch(e=>out().innerHTML=msg(errTxt(e),'bad'));
   const bc=$('#bCarg');if(bc)bc.onclick=async()=>{const {error}=await sb.from('pedidos').update({estado:'cargado',cargado_en:new Date().toISOString()}).eq('id',p.id);if(error)out().innerHTML=msg(errTxt(error),'bad');else{cerrar();vPedidos()}};
+  const bm=$('#bMk');if(bm)bm.onclick=async()=>{const m=leerMarketplace($('#mkT').value);if(!m.compra&&!m.orden)return $('#mkR').innerHTML=msg('No encontré "Compra #" ni "Orden #". Pegá el texto completo de la compra.','bad');
+    const pc={};p.items.forEach(i=>{const c=i.prod?.codigo;if(c)pc[c]=(pc[c]||0)+num(i.cantidad)});const dif=[];
+    if(m.items.length){new Set([...Object.keys(pc),...m.items.map(i=>i.codigo)]).forEach(c=>{const a=pc[c]||0,b=m.items.filter(i=>i.codigo===c).reduce((s,i)=>s+i.cantidad,0);if(a!==b)dif.push(c+': pedido '+fmt(a)+', Marketplace '+fmt(b))})}
+    const upd={mkt_compra:m.compra,mkt_orden:m.orden,mkt_envio:m.envio,mkt_total:m.total};if(p.estado==='pendiente'){upd.estado='cargado';upd.cargado_en=new Date().toISOString()}
+    const {error}=await sb.from('pedidos').update(upd).eq('id',p.id);if(error)return $('#mkR').innerHTML=msg(errTxt(error),'bad');Object.assign(p,upd);
+    if(dif.length){$('#mkR').innerHTML=msg('Guardado, pero no coincide con el pedido: '+dif.join(' · ')+'. Corregí el pedido con Editar si hace falta.','warn');vPedidos()}else{cerrar();vPedidos()}};
   if(!ab)return;
   $('#bComp').onclick=async e=>{const f=$('#fComp').files[0];if(!f)return out().innerHTML=msg('Elegí la foto del comprobante.','bad');e.target.disabled=true;
     try{const path=await subir('comprobantes',f);const {error}=await sb.from('pedidos').update({comprobante_path:path}).eq('id',p.id);if(error)throw error;p.comprobante_path=path;cerrar();detalle(p)}catch(err){out().innerHTML=msg(errTxt(err),'bad');e.target.disabled=false}};
   const fir=padFirma($('#cv'));$('#lim').onclick=fir.limpiar;
-  $('#bEnt').onclick=async e=>{if(!p.comprobante_path)return out().innerHTML=msg('Primero subí el comprobante de pago.','bad');if(fir.vacia())return out().innerHTML=msg('Falta la firma.','bad');
-    e.target.disabled=true;const {error}=await sb.rpc('entregar_pedido',{p_pedido:p.id,p_firma:fir.png(),p_recibio:$('#rec').value});if(error){out().innerHTML=msg(errTxt(error),'bad');e.target.disabled=false}else{cerrar();vPedidos()}};
+  $('#bEnt').onclick=async e=>{const exc=$('#exc')?.value.trim()||null;if(!p.comprobante_path&&!exc)return out().innerHTML=msg('Subí el comprobante o escribí el motivo de la excepción.','bad');if(fir.vacia())return out().innerHTML=msg('Falta la firma.','bad');
+    e.target.disabled=true;const {error}=await sb.rpc('entregar_pedido',{p_pedido:p.id,p_firma:fir.png(),p_recibio:$('#rec').value,p_excepcion:exc});if(error){out().innerHTML=msg(errTxt(error),'bad');e.target.disabled=false}else{cerrar();vPedidos()}};
   const ba=$('#bAn');if(ba)ba.onclick=()=>{out().innerHTML=`<label for="mot">Motivo</label><input id="mot"><p><button class="bad" id="bAn2">Anular pedido</button></p>`;
     $('#bAn2').onclick=async()=>{if(!$('#mot').value.trim())return;const {error}=await sb.from('pedidos').update({estado:'anulado',motivo_anulacion:$('#mot').value.trim()}).eq('id',p.id);if(error)out().innerHTML=msg(errTxt(error),'bad');else{cerrar();vPedidos()}}};
 }

@@ -584,3 +584,6 @@ begin
 end $$;
 revoke execute on function public.anular_mi_pedido(bigint,text) from anon, public;
 grant execute on function public.anular_mi_pedido(bigint,text) to authenticated, service_role;
+
+-- ===== v8 (2026-12-23): aviso de retiro =====
+alter table public.pedidos add column if not exists retiro_desde timestamptz, add column if not exists retiro_nota text;

@@ -571,3 +571,16 @@ grant execute on function public.entregar_pedido(bigint,text,text,text) to authe
 -- tabla caja_movs (retiro|gasto con categoría, monto, firma), columnas caja_cierres.numero_turno y desde,
 -- RPC caja_actual(p_local) y cerrar_caja(...): el efectivo vendido, retiros y gastos se calculan en la base desde el último cierre.
 -- (SQL completo aplicado en producción el 2026-12-23; ver historial del proyecto)
+
+-- ===== v7 (2026-12-23): la emprendedora anula su pedido mientras está pendiente =====
+create or replace function public.anular_mi_pedido(p_pedido bigint, p_motivo text)
+returns void language plpgsql security definer set search_path = public as $$
+declare v public.pedidos;
+begin
+  select * into v from public.pedidos where id = p_pedido for update;
+  if v.id is null or v.emprendedora is distinct from public.mi_emprendedora(v.local_id) then raise exception 'Pedido inexistente'; end if;
+  if v.estado <> 'pendiente' then raise exception 'Este pedido ya se está preparando. Para cambiarlo, comunicate con el local'; end if;
+  update public.pedidos set estado = 'anulado', motivo_anulacion = 'Anulado por la emprendedora: '||coalesce(nullif(trim(p_motivo),''),'sin motivo') where id = p_pedido;
+end $$;
+revoke execute on function public.anular_mi_pedido(bigint,text) from anon, public;
+grant execute on function public.anular_mi_pedido(bigint,text) to authenticated, service_role;

@@ -558,7 +558,9 @@ async function vMios(){
   app.innerHTML=`<div class="card"><h2>Mis pedidos</h2>${data.length?data.map(p=>`<div class="card" style="background:var(--bg)"><div class="row" style="align-items:center"><b>Pedido N° ${p.id}</b><span class="mut">${fecha(p.creado)}</span><span style="flex:0 0 auto" class="pill p-${p.estado}">${et[p.estado]}</span></div>
     <p>${p.items.map(i=>fmt(i.cantidad)+' '+esc(i.prod?.nombre)).join('<br>')}</p>${p.total_flamingo?`<p>Total ${plata(p.total_flamingo)}</p>`:''}
     ${p.estado==='entregado'?`<p><b>Entregado el ${fecha(p.entregado_en)}</b> · recibió ${esc(p.recibio_nombre)}</p>${String(p.firma).startsWith('data:image/png')?`<img src="${esc(p.firma)}" alt="Tu firma" style="max-width:260px;background:#fff;border-radius:8px;border:1px solid var(--line)">`:''}`:''}
-    ${p.motivo_anulacion?msg('Anulado: '+p.motivo_anulacion,'bad'):''}</div>`).join(''):'<p class="mut">Todavía no hiciste pedidos.</p>'}</div>`;
+    ${p.motivo_anulacion?msg('Anulado: '+p.motivo_anulacion,'bad'):''}${p.estado==='pendiente'?`<div id="an${p.id}"><button class="sm bad" data-anp="${p.id}">Me equivoqué: anular pedido</button></div>`:''}</div>`).join(''):'<p class="mut">Todavía no hiciste pedidos.</p>'}<p class="mut">Podés anular un pedido mientras figure como "Recibido". Después, comunicate con el local. Si te equivocaste, anulalo y cargalo de nuevo.</p></div>`;
+  app.onclick=e=>{const id=e.target.dataset.anp;if(id){$('#an'+id).innerHTML=`<label for="am${id}">¿Por qué lo anulás?</label><input id="am${id}" placeholder="Ej. me equivoqué de cantidad"><p><button class="bad" data-anok="${id}">Sí, anular</button></p>`}
+    const ok=e.target.dataset.anok;if(ok){e.target.disabled=true;sb.rpc('anular_mi_pedido',{p_pedido:Number(ok),p_motivo:$('#am'+ok).value}).then(({error})=>{if(error){$('#an'+ok).innerHTML=msg(errTxt(error),'bad')}else vMios()})}};
 }
 
 /* ---------- emprendedoras ---------- */

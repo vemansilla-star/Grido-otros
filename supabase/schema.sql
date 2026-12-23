@@ -566,3 +566,8 @@ begin
 end $$;
 revoke execute on function public.entregar_pedido(bigint,text,text,text) from anon, public;
 grant execute on function public.entregar_pedido(bigint,text,text,text) to authenticated, service_role;
+
+-- ===== v6 (2026-12-23): caja simplificada, retiros y gastos =====
+-- tabla caja_movs (retiro|gasto con categoría, monto, firma), columnas caja_cierres.numero_turno y desde,
+-- RPC caja_actual(p_local) y cerrar_caja(...): el efectivo vendido, retiros y gastos se calculan en la base desde el último cierre.
+-- (SQL completo aplicado en producción el 2026-12-23; ver historial del proyecto)

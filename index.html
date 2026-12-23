@@ -126,7 +126,7 @@ async function iniciar(){
 function elegirLocal(l){L=l;rol=l.rol;$('#selLocal').value=l.id;try{localStorage.setItem('local',l.id)}catch(e){}
   $('#quien').textContent=yo.nombre+(locales.length<2?' · '+l.nombre:'');armarNav();
   const h=location.hash.slice(1),t=tabs();ir(t.some(x=>x[0]===h)?h:t[0][0])}
-const TABS=[['-','Mostrador'],['venta','Venta'],['tickets','Tickets de retiro'],['caja','Cierre de caja'],['-','Vía Bana'],['pedidos','Pedidos'],['cargar','Cargar de WhatsApp'],['pedir','Pedido a mano'],['stock','Stock'],['emp','Emprendedoras'],['-',''],['ajustes','Ajustes']];
+const TABS=[['-','Mostrador'],['venta','Venta'],['tickets','Tickets de retiro'],['caja','Caja (retiros, gastos y cierre)'],['-','Vía Bana'],['pedidos','Pedidos'],['cargar','Cargar de WhatsApp'],['pedir','Pedido a mano'],['stock','Stock'],['emp','Emprendedoras'],['-',''],['ajustes','Ajustes']];
 const TABS_EMP=[['pedir','Hacer pedido'],['mios','Mis pedidos'],['ajustes','Mi clave']];
 const tabs=()=>!L?[['ajustes','Ajustes']]:esEmp()?TABS_EMP:TABS.filter(t=>t[0]!=='-');
 function armarNav(){const n=$('#nav');n.classList.remove('hide');
@@ -434,33 +434,63 @@ async function vTickets(){
 
 /* ---------- cierre de caja ---------- */
 const DEN=[20000,10000,2000,1000,500,200,100,50,20,10];
+const GASTOS=['Moto / delivery','Limpieza','Agua','Personal','Otros'];
+function ticketCaja(m){
+  const h=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${m.tipo} ${m.id}</title><style>@page{size:80mm auto;margin:3mm}body{font:13px/1.35 Arial,sans-serif;width:72mm;margin:0}h1{font-size:16px;text-align:center;margin:0}.c{text-align:center}.big{font-size:24px;font-weight:800;text-align:center;margin:6px 0}img{width:100%;border-bottom:1px solid #000}</style></head><body>
+  <h1>${esc(L.empresa?.nombre||'')} ${esc(L.nombre)}</h1><div class="c">${m.tipo==='retiro'?'RETIRO DE CAJA':'GASTO DE CAJA'} N° ${m.id}</div><div class="c">${fecha(m.creado)}</div>
+  <div class="big">${plata(m.monto)}</div>${m.categoria?`<div>Categoría: ${esc(m.categoria)}</div>`:''}${m.detalle?`<div>Detalle: ${esc(m.detalle)}</div>`:''}<div>Cajero/a: ${esc(yo.nombre)}</div>
+  ${m.recibio?`<div>Recibió: ${esc(m.recibio)}</div>`:''}<br>${String(m.firma||'').startsWith('data:image/png')?`<img src="${esc(m.firma)}">`:'<br><br><br>________________________'}<div class="c">Firma</div></body></html>`;
+  const f=document.createElement('iframe');f.style.cssText='position:fixed;width:0;height:0;border:0';document.body.appendChild(f);
+  f.contentDocument.open();f.contentDocument.write(h);f.contentDocument.close();setTimeout(()=>{f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>f.remove(),2000)},300)}
+function formMov(tipo){
+  abrir(`<h2>${tipo==='retiro'?'Retiro de caja':'Gasto pagado con caja'}</h2><form id="fMv">
+  ${tipo==='gasto'?`<label>Categoría</label><div class="chips" id="mvCat">${GASTOS.map((g,i)=>`<button type="button" class="${i===0?'on':''}" data-cat="${g}">${g}</button>`).join('')}</div>`:''}
+  <label for="mvM">Monto</label><input id="mvM" type="number" min="0" step="0.01" required inputmode="decimal" style="font-size:24px">
+  <label for="mvD">${tipo==='retiro'?'Motivo (ej. retiro para depósito)':'Detalle'}</label><input id="mvD">
+  <label for="mvR">${tipo==='retiro'?'Quién retira':'A quién se le pagó'}</label><input id="mvR" ${tipo==='retiro'?'required':''}>
+  <label>Firma de quien recibe la plata</label><canvas class="firma" id="mvF" style="height:150px"></canvas><p><button type="button" class="sm" id="mvL">Borrar firma</button></p>
+  <div id="mvMsg"></div><div class="row"><button class="pri">Guardar e imprimir</button><button type="button" data-cerrar>Cancelar</button></div></form>`);
+  let cat=GASTOS[0];const fir=padFirma($('#mvF'));$('#mvL').onclick=fir.limpiar;
+  const cc=$('#mvCat');if(cc)cc.onclick=e=>{if(e.target.dataset.cat){cat=e.target.dataset.cat;cc.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===e.target))}};
+  $('#fMv').onsubmit=async e=>{e.preventDefault();const monto=num($('#mvM').value);if(monto<=0)return $('#mvMsg').innerHTML=msg('Cargá el monto.','bad');
+    if(tipo==='retiro'&&fir.vacia())return $('#mvMsg').innerHTML=msg('Falta la firma de quien retira.','bad');e.submitter.disabled=true;
+    const {data,error}=await sb.from('caja_movs').insert({local_id:L.id,tipo,categoria:tipo==='gasto'?cat:null,monto,detalle:$('#mvD').value.trim()||null,recibio:$('#mvR').value.trim()||null,firma:fir.vacia()?null:fir.png()}).select().single();
+    if(error){$('#mvMsg').innerHTML=msg(errTxt(error),'bad');e.submitter.disabled=false;return}cerrar();ticketCaja(data);vCaja()}}
 async function vCaja(){
-  const {data:hist,error}=await sb.from('caja_cierres').select('*').eq('local_id',L.id).order('fecha',{ascending:false}).order('creado',{ascending:false}).limit(60);if(error)throw error;
-  const ult=hist[0];
-  app.innerHTML=`<form id="fC" class="card"><h2>Cierre de caja</h2><p class="mut">Esperado = fondo inicial + efectivo de Smartfran + tickets de retiro en efectivo del día − retiros − gastos. Los tickets ya facturados en Smartfran no se suman (ya están en Smartfran).</p>
-  <div class="row"><div><label for="cF">Fecha</label><input type="date" id="cF" value="${dia()}"></div><div><label for="cTu">Turno</label><select id="cTu"><option value="mañana">Mañana</option><option value="tarde">Tarde</option><option value="noche">Noche</option><option value="unico" selected>Día completo</option></select></div><div><label for="cCa">Cajero/a</label><input id="cCa" value="${esc(yo.nombre)}"></div></div>
-  <h3>Lo que dice el sistema</h3><div class="row"><div><label for="cFi">Fondo inicial</label><input type="number" step="0.01" id="cFi" value="${esc(ult?.fondo_siguiente??'')}"></div><div><label for="cVs">Efectivo según Smartfran</label><input type="number" step="0.01" id="cVs" required></div><div><label for="cVr">Tickets de retiro en efectivo</label><input type="number" step="0.01" id="cVr"></div></div>
-  <div class="row"><div><label for="cRe">Retiros</label><input type="number" step="0.01" id="cRe" value="0"></div><div><label for="cGa">Gastos pagados con caja</label><input type="number" step="0.01" id="cGa" value="0"></div></div>
-  <label for="cRep">Foto del informe de caja de Smartfran (opcional)</label><input type="file" id="cRep" accept="image/*,application/pdf">
-  <h3>Efectivo contado</h3><div class="grid3">${DEN.map(d=>`<div><label for="b${d}">Billetes de ${plata(d)}</label><input type="number" min="0" id="b${d}" placeholder="0"></div>`).join('')}<div><label for="bMon">Monedas ($)</label><input type="number" step="0.01" id="bMon" placeholder="0"></div></div>
-  <div class="grid3" style="margin-top:12px"><div class="kpi">Esperado<b id="kE"></b></div><div class="kpi">Contado<b id="kC"></b></div><div class="kpi">Diferencia<b id="kD"></b></div></div>
-  <div class="row"><div><label for="cFs">Fondo que queda para el próximo turno</label><input type="number" step="0.01" id="cFs"></div></div>
-  <label for="cNo">Nota (explicación de la diferencia)</label><textarea id="cNo" rows="2"></textarea><div id="cMsg"></div><p><button class="pri">Guardar cierre</button></p></form>
-  <div class="card"><h2>Cierres anteriores</h2>${hist.length?`<div class="scroll"><table class="stack"><thead><tr><th>Fecha</th><th>Turno</th><th>Cajero/a</th><th class="n">Esperado</th><th class="n">Contado</th><th class="n">Diferencia</th><th>Nota</th></tr></thead><tbody>
-  ${hist.map(h=>`<tr><td data-l="Fecha">${esc(h.fecha)}</td><td data-l="Turno">${esc(h.turno)}</td><td data-l="Cajero/a">${esc(h.cajero||'')}</td><td class="n" data-l="Esperado">${plata(h.esperado)}</td><td class="n" data-l="Contado">${plata(h.contado)}</td><td class="n" data-l="Diferencia" style="font-weight:800;color:${num(h.diferencia)<0?'var(--bad)':num(h.diferencia)>0?'var(--warn)':'var(--ok)'}">${plata(h.diferencia)}</td><td data-l="Nota">${esc(h.nota||'')}</td></tr>`).join('')}</tbody></table></div><p><button type="button" id="cX">Descargar Excel</button></p>`:'<p class="mut">Todavía no hay cierres.</p>'}</div>`;
+  const [{data:c,error:e1},{data:hist,error:e2},{data:movs,error:e3}]=await Promise.all([sb.rpc('caja_actual',{p_local:L.id}),
+    sb.from('caja_cierres').select('*').eq('local_id',L.id).order('creado',{ascending:false}).limit(60),
+    sb.from('caja_movs').select('*').eq('local_id',L.id).is('cierre_id',null).eq('anulado',false).order('creado')]);
+  if(e1||e2||e3)throw e1||e2||e3;
+  const fijo=c.fondo!==null&&c.fondo!==undefined&&!admin();
+  app.innerHTML=`<div class="card"><h2>Caja del turno</h2><p class="mut">${c.desde?'Desde el último cierre: '+fecha(c.desde):'Primer turno'}</p>
+  <div class="row"><button class="pri" id="bRet">Retiro de caja</button><button id="bGas">Gasto</button></div>
+  ${movs.length?`<table class="stack" style="margin-top:10px"><thead><tr><th>Hora</th><th>Tipo</th><th>Detalle</th><th class="n">Monto</th><th></th></tr></thead><tbody>${movs.map(m=>`<tr><td data-l="Hora">${fecha(m.creado)}</td><td data-l="Tipo">${m.tipo==='retiro'?'Retiro':'Gasto · '+esc(m.categoria)}</td><td data-l="Detalle">${esc([m.detalle,m.recibio].filter(Boolean).join(' · '))}</td><td class="n" data-l="Monto">${plata(m.monto)}</td><td><button class="sm" data-tk="${m.id}">Ticket</button>${admin()?` <button class="sm bad" data-anm="${m.id}">Anular</button>`:''}</td></tr>`).join('')}</tbody></table>`:'<p class="mut">Sin retiros ni gastos en este turno.</p>'}</div>
+  <form id="fC" class="card"><h2>Cierre de caja</h2>
+  <div class="row"><div><label for="cNt">N° de turno (Smartfran)</label><input id="cNt" required placeholder="Ej. 1043"></div><div><label for="cCa">Cajero/a</label><input id="cCa" value="${esc(yo.nombre)}"></div></div>
+  <div class="grid3" style="margin-top:12px">
+   <div class="kpi"><label for="cFi" style="margin:0">Saldo inicial</label><input type="number" step="0.01" id="cFi" value="${esc(c.fondo??'')}" ${fijo?'readonly':''} style="font-weight:800"></div>
+   <div class="kpi">+ Efectivo vendido en el turno<b>${plata(c.ventas)}</b><span class="mut">${c.tickets} tickets</span></div>
+   <div class="kpi">− Retiros<b>${plata(c.retiros)}</b></div><div class="kpi">− Gastos<b>${plata(c.gastos)}</b></div></div>
+  <h3>Conteo real</h3><div class="grid3">${DEN.map(d=>`<div><label for="b${d}">Billetes de ${plata(d)}</label><input type="number" min="0" id="b${d}" placeholder="0" inputmode="numeric"></div>`).join('')}<div><label for="bMon">Monedas ($)</label><input type="number" step="0.01" id="bMon" placeholder="0"></div></div>
+  <div class="grid3" style="margin-top:12px"><div class="kpi">Debería haber<b id="kE"></b></div><div class="kpi">Hay<b id="kC"></b></div><div class="kpi" id="kDb">Diferencia<b id="kD"></b></div></div>
+  <div class="row"><div><label for="cFs">Saldo que queda para el próximo turno</label><input type="number" step="0.01" id="cFs"></div></div>
+  <label for="cNo">Nota (explicación del sobrante o faltante)</label><textarea id="cNo" rows="2"></textarea><div id="cMsg"></div><p><button class="pri">Cerrar turno</button></p></form>
+  <div class="card"><h2>Cierres anteriores</h2>${hist.length?`<div class="scroll"><table class="stack"><thead><tr><th>Fecha</th><th>Turno</th><th>Cajero/a</th><th class="n">Inicial</th><th class="n">Ventas ef.</th><th class="n">Retiros + gastos</th><th class="n">Contado</th><th class="n">Diferencia</th><th>Nota</th></tr></thead><tbody>
+  ${hist.map(h=>`<tr><td data-l="Fecha">${fecha(h.creado)}</td><td data-l="Turno">${esc(h.numero_turno||h.turno)}</td><td data-l="Cajero/a">${esc(h.cajero||'')}</td><td class="n" data-l="Inicial">${plata(h.fondo_inicial)}</td><td class="n" data-l="Ventas ef.">${plata(num(h.ventas_efectivo_registro)+num(h.ventas_efectivo_smartfran))}</td><td class="n" data-l="Retiros + gastos">${plata(num(h.retiros)+num(h.gastos))}</td><td class="n" data-l="Contado">${plata(h.contado)}</td><td class="n" data-l="Diferencia" style="font-weight:800;color:${num(h.diferencia)<0?'var(--bad)':num(h.diferencia)>0?'var(--warn)':'var(--ok)'}">${num(h.diferencia)<0?'Faltan ':num(h.diferencia)>0?'Sobran ':''}${plata(Math.abs(num(h.diferencia)))}</td><td data-l="Nota">${esc(h.nota||'')}</td></tr>`).join('')}</tbody></table></div><p><button type="button" id="cX">Descargar Excel</button></p>`:'<p class="mut">Todavía no hay cierres.</p>'}</div>`;
   const f=$('#fC');
-  const calc=()=>{const esp=num($('#cFi').value)+num($('#cVs').value)+num($('#cVr').value)-num($('#cRe').value)-num($('#cGa').value);let con=num($('#bMon').value);DEN.forEach(d=>con+=d*num($('#b'+d).value));const dif=con-esp;
-    $('#kE').textContent=plata(esp);$('#kC').textContent=plata(con);$('#kD').textContent=plata(dif);$('#kD').style.color=Math.abs(dif)<.5?'var(--ok)':dif<0?'var(--bad)':'var(--warn)';return{con,dif}};
-  const tickets=async()=>{const a=new Date($('#cF').value+'T00:00'),b=new Date(a.getTime()+864e5);
-    const {data}=await sb.from('ventas').select('total').eq('local_id',L.id).eq('medio_pago','efectivo').neq('estado','anulada').or('sistema_factura.is.null,sistema_factura.neq.Smartfran').gte('fecha',a.toISOString()).lt('fecha',b.toISOString());
-    $('#cVr').value=(data||[]).reduce((s,v)=>s+num(v.total),0);calc()};
-  f.addEventListener('input',calc);$('#cF').addEventListener('change',tickets);calc();tickets();
+  const calc=()=>{const esp=num($('#cFi').value)+num(c.ventas)-num(c.retiros)-num(c.gastos);let con=num($('#bMon').value);DEN.forEach(d=>con+=d*num($('#b'+d).value));const dif=con-esp;
+    $('#kE').textContent=plata(esp);$('#kC').textContent=plata(con);$('#kD').textContent=(Math.abs(dif)<.5?'Cierra justo ':dif<0?'Faltante ':'Sobrante ')+(Math.abs(dif)<.5?'':plata(Math.abs(dif)));
+    $('#kD').style.color=Math.abs(dif)<.5?'var(--ok)':dif<0?'var(--bad)':'var(--warn)';return{con,dif}};
+  f.addEventListener('input',calc);calc();
+  $('#bRet').onclick=()=>formMov('retiro');$('#bGas').onclick=()=>formMov('gasto');
+  app.onclick=async e=>{const d=e.target.dataset;if(d.tk)ticketCaja(movs.find(m=>m.id==d.tk));
+    if(d.anm&&confirm('¿Anular este movimiento?')){const {error}=await sb.from('caja_movs').update({anulado:true}).eq('id',d.anm);if(error)alert(errTxt(error));else vCaja()}};
   f.onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;const {con,dif}=calc();
-    if(Math.abs(dif)>=.5&&!$('#cNo').value.trim()){b.disabled=false;return $('#cMsg').innerHTML=msg('Hay diferencia: escribí una nota antes de guardar.','warn')}
-    try{let rep=null;const fl=$('#cRep').files[0];if(fl)rep=await subir('caja',fl);const bil={};DEN.forEach(d=>{const n=num($('#b'+d).value);if(n)bil[d]=n});if(num($('#bMon').value))bil.monedas=num($('#bMon').value);
-      const {error}=await sb.from('caja_cierres').insert({local_id:L.id,fecha:$('#cF').value,turno:$('#cTu').value,cajero:$('#cCa').value||null,fondo_inicial:num($('#cFi').value),ventas_efectivo_smartfran:num($('#cVs').value),ventas_efectivo_registro:num($('#cVr').value),retiros:num($('#cRe').value),gastos:num($('#cGa').value),billetes:bil,contado:con,fondo_siguiente:$('#cFs').value===''?null:num($('#cFs').value),nota:$('#cNo').value||null,reporte_path:rep});
-      if(error)throw error;vCaja()}catch(err){$('#cMsg').innerHTML=msg(errTxt(err),'bad');b.disabled=false}};
-  const cx=$('#cX');if(cx)cx.onclick=()=>bajar(`cierres-caja-${dia()}.xlsx`,libro([['Cierres',hist.map(h=>({Fecha:h.fecha,Turno:h.turno,'Cajero/a':h.cajero||'','Fondo inicial':num(h.fondo_inicial),'Efectivo Smartfran':num(h.ventas_efectivo_smartfran),'Tickets de retiro efectivo':num(h.ventas_efectivo_registro),Retiros:num(h.retiros),Gastos:num(h.gastos),Esperado:num(h.esperado),Contado:num(h.contado),Diferencia:num(h.diferencia),Nota:h.nota||''}))]]));
+    if(Math.abs(dif)>=.5&&!$('#cNo').value.trim()){b.disabled=false;return $('#cMsg').innerHTML=msg('Hay '+(dif<0?'faltante':'sobrante')+': escribí una nota antes de cerrar.','warn')}
+    const bil={};DEN.forEach(d=>{const n=num($('#b'+d).value);if(n)bil[d]=n});if(num($('#bMon').value))bil.monedas=num($('#bMon').value);
+    const {error}=await sb.rpc('cerrar_caja',{p_local:L.id,p_numero_turno:$('#cNt').value,p_cajero:$('#cCa').value||null,p_inicial:num($('#cFi').value),p_billetes:bil,p_contado:con,p_fondo_sig:$('#cFs').value===''?null:num($('#cFs').value),p_nota:$('#cNo').value||null});
+    if(error){$('#cMsg').innerHTML=msg(errTxt(error),'bad');b.disabled=false}else vCaja()};
+  const cx=$('#cX');if(cx)cx.onclick=()=>bajar(`cierres-caja-${dia()}.xlsx`,libro([['Cierres',hist.map(h=>({Fecha:fecha(h.creado),'N° turno':h.numero_turno||h.turno,'Cajero/a':h.cajero||'','Saldo inicial':num(h.fondo_inicial),'Efectivo vendido':num(h.ventas_efectivo_registro)+num(h.ventas_efectivo_smartfran),Retiros:num(h.retiros),Gastos:num(h.gastos),'Debería haber':num(h.esperado),Contado:num(h.contado),Diferencia:num(h.diferencia),Nota:h.nota||''}))]]));
 }
 
 /* ---------- portal emprendedora ---------- */

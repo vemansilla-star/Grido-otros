@@ -355,7 +355,7 @@ async function vVenta(aviso){
   const [{data:g,error:e1},coca]=await Promise.all([sb.from('productos').select('id,grupo,nombre,precio,codigo').eq('local_id',L.id).eq('modulo','grido').eq('activo',true).order('grupo').order('nombre'),stock('coca')]);
   if(e1)throw e1;
   const prods=[...g.map(p=>({id:p.id,grupo:p.grupo||'Otros',nombre:p.nombre,precio:num(p.precio),codigo:p.codigo})),...coca.filter(p=>p.activo).map(p=>({id:p.producto_id,grupo:'Coca-Cola',nombre:p.nombre,precio:num(p.precio),codigo:p.codigo,stock:num(p.stock)}))];
-  const grupos=[...new Set(prods.map(p=>p.grupo))];if(grpV&&!grupos.includes(grpV))grpV='';
+  const grupos=[...new Set(prods.map(p=>p.grupo))].sort((a,b)=>(b==='Promociones')-(a==='Promociones'));if(grpV&&!grupos.includes(grpV))grpV='';
   app.innerHTML=`${aviso||''}<div class="pos"><div class="grp" id="vG"><button class="${grpV?'':'on'}" data-g="">Todos</button>${grupos.map(x=>`<button class="${x===grpV?'on':''}" data-g="${esc(x)}">${esc(x)}</button>`).join('')}</div>
   <div><input id="vQ" type="search" placeholder="Buscar producto o código…" autocomplete="off" style="margin-bottom:10px"><div class="tiles" id="vT"></div></div>
   <div class="cart" id="vC"></div></div>`;
